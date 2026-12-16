@@ -1,8 +1,8 @@
-// Updates: prüft die neueste Version bei GitHub Releases, lädt das ZIP der App, ersetzt die Dateien nach dem Beenden
-// und startet Kernel neu. Quelle steht in package.json -> "kernelUpdate": { "repo": "besitzer/repo", "asset": "Kernel-win-x64.zip" }.
+// Updates: checks the latest version on GitHub Releases, downloads the app ZIP, replaces the files after quitting
+// and restarts Kernel. Source is in package.json -> "kernelUpdate": { "repo": "owner/repo", "asset": "Kernel-win-x64.zip" }.
 const { app } = require('electron');
 const fs = require('fs');
-// original-fs: behandelt app.asar im Update-Ordner als normale Datei (sonst schlägt Löschen/Prüfen fehl)
+// original-fs: treats app.asar in the update folder as a normal file (otherwise delete/check fails)
 const ofs = require('original-fs');
 const path = require('path');
 const os = require('os');
@@ -26,7 +26,7 @@ async function check() {
   const res = await globalThis.fetch(`https://api.github.com/repos/${cfg.repo}/releases/latest`, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Kernel-Updater' }, signal: AbortSignal.timeout(15000) });
   if (res.status === 404) return { current, configured: true, available: false };
-  if (!res.ok) throw new Error('Update-Server antwortet nicht (' + res.status + ')');
+  if (!res.ok) throw new Error('Update server not responding (' + res.status + ')');
   const rel = await res.json();
   const latest = String(rel.tag_name || '').replace(/^v/, '');
   const asset = (rel.assets || []).find(a => a.name === (cfg.asset || 'Kernel-win-x64.zip')) || (rel.assets || []).find(a => /\.zip$/i.test(a.name));
@@ -36,9 +36,9 @@ async function check() {
 
 let busy = false;
 async function install(info, onProgress) {
-  if (busy) throw new Error('Update läuft bereits');
-  if (!app.isPackaged) throw new Error('Updates gehen nur in der installierten App');
-  if (!info?.url || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\//.test(info.url)) throw new Error('Ungültige Update-Datei');
+  if (busy) throw new Error('An update is already running');
+  if (!app.isPackaged) throw new Error('Updates only work in the installed app');
+  if (!info?.url || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\//.test(info.url)) throw new Error('Invalid update file');
   busy = true;
   try {
     const work = path.join(os.tmpdir(), 'kernel-update');
@@ -46,7 +46,7 @@ async function install(info, onProgress) {
     ofs.mkdirSync(work, { recursive: true });
     const zip = path.join(work, 'update.zip');
     const res = await globalThis.fetch(info.url, { redirect: 'follow', signal: AbortSignal.timeout(15 * 60000) });
-    if (!res.ok) throw new Error('Download fehlgeschlagen (' + res.status + ')');
+    if (!res.ok) throw new Error('Download failed (' + res.status + ')');
     const total = Number(res.headers.get('content-length')) || info.size || 0;
     const out = fs.createWriteStream(zip);
     let got = 0;
@@ -54,13 +54,13 @@ async function install(info, onProgress) {
     await new Promise(r => out.end(r));
     const dest = path.join(work, 'new');
     await new Promise((res2, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dest}' -Force`], { windowsHide: true, timeout: 10 * 60000 }, e => e ? rej(new Error('Entpacken fehlgeschlagen')) : res2()));
-    // ZIP darf die App direkt oder in einem Unterordner enthalten
+      `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dest}' -Force`], { windowsHide: true, timeout: 10 * 60000 }, e => e ? rej(new Error('Unpacking failed')) : res2()));
+    // the ZIP may contain the app directly or in a subfolder
     let src = dest;
     if (!ofs.existsSync(path.join(src, 'Kernel.exe'))) { const sub = ofs.readdirSync(dest).map(d => path.join(dest, d)).find(d => ofs.existsSync(path.join(d, 'Kernel.exe'))); if (sub) src = sub; }
-    if (!ofs.existsSync(path.join(src, 'Kernel.exe'))) throw new Error('Update-Datei enthält kein Kernel.exe');
+    if (!ofs.existsSync(path.join(src, 'Kernel.exe'))) throw new Error('Update file contains no Kernel.exe');
     const target = path.dirname(process.execPath);
-    // kleines Skript: warten bis Kernel zu ist, Dateien ersetzen, Kernel neu starten
+    // small script: wait until Kernel has exited, replace files, restart Kernel
     const script = path.join(work, 'apply.cmd');
     fs.writeFileSync(script, [
       '@echo off',

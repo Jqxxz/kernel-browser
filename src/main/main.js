@@ -1,4 +1,4 @@
-// Kernel – Hauptprozess
+// Kernel – main process
 const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, net, Menu, dialog, shell, clipboard, nativeTheme, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -12,39 +12,41 @@ const extensions = require('./extensions');
 const updater = require('./updater');
 let updateInfo = null;
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
-let crx = null; // Chrome-Schnittstellen für Erweiterungen (Tabs, Popups, Kontextmenüs ...)
+let crx = null; // Chrome APIs for extensions (tabs, popups, context menus ...)
 const { AdBlock } = require('./adblock');
 
 const ROOT = path.join(__dirname, '..');
 const PAGES = path.join(ROOT, 'pages');
 
 // ------------------------------------------------------------------
-// Startschalter (müssen VOR app.ready gesetzt werden)
+// Startup switches (must be set BEFORE app.ready)
 // ------------------------------------------------------------------
 if (process.env.KERN_USERDATA) app.setPath('userData', process.env.KERN_USERDATA);
 else {
-  // Umbenennung Kern -> Kernel: alte Daten (Passwörter, Lesezeichen, Einstellungen) übernehmen
+  // Rename Kern -> Kernel: carry over old data (passwords, bookmarks, settings)
   const oldDir = path.join(app.getPath('appData'), 'Kern');
   const newDir = app.getPath('userData');
   try { if (fs.existsSync(oldDir) && !fs.existsSync(newDir)) fs.renameSync(oldDir, newDir); } catch {}
 }
-// alte kern://-Adressen in gespeicherten Daten auf kernel:// umstellen
+// rewrite old kern:// addresses in saved data to kernel://
 const fixScheme = (v) => typeof v === 'string' ? v.replace(/^kern:\/\//, 'kernel://') : v;
 let early = {};
 try { early = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); } catch {}
 const perfMode = early.performanceMode || 'optimized';
-// Optimiert: nur Schalter, die auf aktueller Chromium-Version stabil laufen (getestet).
+// Turbo: only switches that run stable on the current Chromium version (tested).
 const OPTIMIZED_SWITCHES = process.env.KERN_FLAGS !== undefined
   ? process.env.KERN_FLAGS.split(' ').filter(Boolean).map(f => f.split('='))
   : [['enable-gpu-rasterization'], ['enable-zero-copy'], ['ignore-gpu-blocklist'], ['enable-quic'],
      ['enable-features', 'ParallelDownloading,BackForwardCache,FluentScrollbar,FluentOverlayScrollbar'], ['enable-smooth-scrolling'],
-     ['disk-cache-size', String(1024 * 1024 * 1024)]]; // 1 GB Cache: wiederholte Besuche laden fast alles lokal
+     ['disk-cache-size', String(1024 * 1024 * 1024)]]; // 1 GB cache: repeat visits load almost everything locally
 if (perfMode !== 'optimized') app.commandLine.appendSwitch('enable-features', 'FluentScrollbar,FluentOverlayScrollbar');
 if (perfMode === 'optimized') for (const [k, v] of OPTIMIZED_SWITCHES) v ? app.commandLine.appendSwitch(k, v) : app.commandLine.appendSwitch(k);
 if (early.ramSaver !== false && Number(early.maxRendererProcesses) > 0) {
   app.commandLine.appendSwitch('renderer-process-limit', String(early.maxRendererProcesses));
 }
-app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling'); // keine Medien-Popups von Windows
+app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling'); // no Windows media overlay popups
+
+app.commandLine.appendSwitch('lang', 'en-US'); // built-in Chromium texts (form validation, PDF viewer ...) in English
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'kernel', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: false } },
@@ -66,14 +68,14 @@ const permissionMemory = new Map();
 let mediaPanelOpen = false;
 function updateSniffer() { media.setEnabled(!!S().mediaSniffer || mediaPanelOpen); }
 const loginPending = new Map(); // webContentsId -> { host, username, until }
-const pwDismissed = new Set();  // Hosts, auf denen das Anmelde-Popup in dieser Sitzung geschlossen wurde
+const pwDismissed = new Set();  // hosts where the sign-in popup was dismissed this session
 
 
 const S = () => store.settings;
 const saveDir = () => (S().downloadFolder && fs.existsSync(S().downloadFolder)) ? S().downloadFolder : app.getPath('downloads');
 
 // ------------------------------------------------------------------
-// Hilfen
+// Helpers
 // ------------------------------------------------------------------
 const ENGINES = {
   google: { name: 'Google', url: 'https://www.google.com/search?q=%s', host: 'google.com' },
@@ -84,14 +86,14 @@ const ENGINES = {
   ecosia: { name: 'Ecosia', url: 'https://www.ecosia.org/search?q=%s', host: 'ecosia.org' },
 };
 const SEARCH = Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.url]));
-// Kürzel in der Adressleiste: "yt lofi" sucht direkt auf YouTube usw.
+// Address bar keywords: "yt lofi" searches YouTube directly, etc.
 const KEYWORDS = {
   yt: 'https://www.youtube.com/results?search_query=%s', g: 'https://www.google.com/search?q=%s', ddg: 'https://duckduckgo.com/?q=%s',
-  w: 'https://de.wikipedia.org/w/index.php?search=%s', gh: 'https://github.com/search?q=%s', br: 'https://search.brave.com/search?q=%s',
+  w: 'https://en.wikipedia.org/w/index.php?search=%s', gh: 'https://github.com/search?q=%s', br: 'https://search.brave.com/search?q=%s',
 };
 function engineInfo() {
   const key = S().searchEngine;
-  if (key === 'custom') { let host = ''; try { host = new URL(S().customSearchUrl.replace('%s', 'x')).hostname; } catch {} return { key, name: host || 'Eigene Suche', icon: `https://icons.duckduckgo.com/ip3/${host}.ico` }; }
+  if (key === 'custom') { let host = ''; try { host = new URL(S().customSearchUrl.replace('%s', 'x')).hostname; } catch {} return { key, name: host || 'Custom search', icon: `https://icons.duckduckgo.com/ip3/${host}.ico` }; }
   const e = ENGINES[key] || ENGINES.duckduckgo;
   return { key, name: e.name, icon: `https://icons.duckduckgo.com/ip3/${e.host}.ico` };
 }
@@ -140,7 +142,7 @@ function createView(tab) {
   return view;
 }
 
-// Turbo: ein neuer Tab liegt schon fertig geladen bereit -> Strg+T erscheint sofort
+// Turbo: a new tab is kept preloaded -> Ctrl+T appears instantly
 const turbo = () => (store ? S().performanceMode : perfMode) === 'optimized';
 let spareTab = null, spareTimer = null;
 const isNewTabUrl = (u) => /^kernel:\/\/newtab\/?$/.test(u || '');
@@ -182,7 +184,7 @@ function createTab(url, { active = true, index = null, restoreHistory = null, sl
   return tab;
 }
 
-// Angeheftete Tabs stehen immer ganz links
+// Pinned tabs always stay on the far left
 function sortPinned() {
   const p = tabs.filter(t => t.pinned), u = tabs.filter(t => !t.pinned);
   tabs.splice(0, tabs.length, ...p, ...u);
@@ -199,10 +201,10 @@ function loadIntoTab(tab, history) {
   }
 }
 
-// ---- Google-Anmeldung ----
-// Google blockt eingebettete Browser, die sich als "Chrome" ausgeben, deren Merkmale aber nicht zu echtem Chrome passen.
-// Mit Electrons ehrlicher Original-Kennung lässt Google die Anmeldung zu. Deshalb: nur auf accounts.google.com
-// die Original-Kennung senden, überall sonst die normale Chrome-Kennung.
+// ---- Google sign-in ----
+// Google blocks embedded browsers that claim to be "Chrome" but don't match real Chrome.
+// With Electron's honest original user agent Google allows the sign-in. So: send the original
+// user agent only on accounts.google.com, and the normal Chrome user agent everywhere else.
 const GOOGLE_LOGIN = /^https:\/\/accounts\.google\.com(\/|$)/i;
 let LOGIN_UA = '';
 let chromeUA = '';
@@ -229,7 +231,7 @@ function wireTab(tab) {
   wc.on('did-stop-loading', () => { tab.loading = false; update(); });
   wc.on('page-title-updated', update);
   wc.on('did-navigate', (_e, url) => {
-    if (STORE_DETAIL.test(url) && !tab.private && tab.id === activeId) sendUi('toast', { text: 'Diese Erweiterung in Kernel installieren?', action: 'Hinzufügen', cmd: 'ext-install', arg: url, ms: 12000 });
+    if (STORE_DETAIL.test(url) && !tab.private && tab.id === activeId) sendUi('toast', { text: 'Add this extension to Kernel?', action: 'Add', cmd: 'ext-install', arg: url, ms: 12000 });
     tab.url = url; tab.favicon = '';
     media.reset(wc.id);
     adblock.setPage(wc.id, url);
@@ -241,7 +243,7 @@ function wireTab(tab) {
     if (!tab.private && tab.favicon && /^https?:/.test(tab.url) && /^https:/.test(tab.favicon)) store.setFavicon(tab.url, tab.favicon);
   });
   wc.on('did-finish-load', () => { if (!tab.private) store.addHistory(wc.getURL(), wc.getTitle()); });
-  // Link-Hover: Verbindung zum Ziel schon mal aufbauen (DNS + TLS), Klick lädt dann spürbar schneller
+  // Link hover: open the connection early (DNS + TLS) so the click loads noticeably faster
   let lastPre = '';
   wc.on('update-target-url', (_e, url) => {
     if (!/^https?:/.test(url)) return;
@@ -255,23 +257,23 @@ function wireTab(tab) {
   wc.on('leave-html-full-screen', () => { htmlFullscreen = false; doLayout(); sendUi('fullscreen', false); });
   wc.on('found-in-page', (_e, r) => sendUi('find-result', { active: r.activeMatchOrdinal, total: r.matches }));
   wc.on('before-input-event', (e, input) => { if (handleShortcut(input)) e.preventDefault(); });
-  wc.on('focus', () => { if (pop.mode === 'suggest') hidePopup(); }); // Klick in die Seite schließt die Vorschläge
+  wc.on('focus', () => { if (pop.mode === 'suggest') hidePopup(); }); // clicking into the page closes the suggestions
   wc.on('context-menu', (_e, params) => pageContextMenu(tab, params));
   wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
-    if (!isMain || code === -3) return; // -3 = abgebrochen
+    if (!isMain || code === -3) return; // -3 = aborted
     const q = new URLSearchParams({ url, code: String(code), desc });
     wc.loadURL('kernel://error/?' + q.toString()).catch(() => {});
   });
   wc.on('render-process-gone', (_e, details) => {
     if (details.reason === 'clean-exit') return;
-    tab.title = 'Absturz – neu laden'; sendTabs();
+    tab.title = 'Crashed – reload'; sendTabs();
   });
   wc.setWindowOpenHandler(({ url, disposition, features }) => {
-    // Echte Popups (z. B. Login mit Google/Microsoft) brauchen window.opener -> als kleines Fenster erlauben
+    // Real popups (e.g. sign in with Google/Microsoft) need window.opener -> allow as a small window
     if (disposition === 'new-window' && features) {
       return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, autoHideMenuBar: true,
         webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(ROOT, 'preload', 'web-preload.js'), ...(tab.private ? { partition: 'kernel-private' } : {}) } },
-        // Fenster selbst bauen, damit Google-Anmelde-Popups schon beim ersten Laden die passende Kennung haben
+        // build the window ourselves so Google sign-in popups get the right user agent on first load
         createWindow: (options) => {
           const w = new BrowserWindow(options);
           if (GOOGLE_LOGIN.test(url) && LOGIN_UA) w.webContents.setUserAgent(LOGIN_UA);
@@ -331,7 +333,7 @@ function snapshotHistory(tab) {
   return tab.history || null;
 }
 
-// RAM-Sparer: legt einen Tab schlafen (Prozess wird beendet, URL + Verlauf bleiben)
+// RAM saver: puts a tab to sleep (process ends, URL + history stay)
 function sleepTab(tab) {
   if (!tab.view || tab.id === activeId || tab.audible) return false;
   tab.history = snapshotHistory(tab);
@@ -358,7 +360,7 @@ function doLayout() {
 }
 
 // ------------------------------------------------------------------
-// UI-Kommunikation
+// UI communication
 // ------------------------------------------------------------------
 function sendUi(channel, data) { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }
 let tabsTimer = null;
@@ -398,7 +400,7 @@ function applyTheme() {
 }
 
 // ------------------------------------------------------------------
-// Tastenkürzel (gelten in UI und in Seiten)
+// Keyboard shortcuts (work in the UI and in pages)
 // ------------------------------------------------------------------
 function handleShortcut(input) {
   if (input.type !== 'keyDown') return false;
@@ -470,63 +472,63 @@ function openInternal(url) {
 }
 
 // ------------------------------------------------------------------
-// Kontextmenü der Webseite
+// Web page context menu
 // ------------------------------------------------------------------
 function pageContextMenu(tab, p) {
   const wc = tab.wc;
   const items = [];
   const idx = () => tabs.indexOf(tab) + 1;
   if (p.linkURL) {
-    items.push({ label: 'Link in neuem Tab öffnen', click: () => createTab(p.linkURL, { active: false, index: idx() }) });
-    items.push({ label: 'Link kopieren', click: () => clipboard.writeText(p.linkURL) });
-    items.push({ label: 'Link speichern unter …', click: () => wc.downloadURL(p.linkURL) });
-    if (MediaSniffer.siteNeedsYtDlp(p.linkURL)) items.push({ label: 'Video hinter Link herunterladen (yt-dlp)', click: () => startYtDlp(p.linkURL, false) });
+    items.push({ label: 'Open link in new tab', click: () => createTab(p.linkURL, { active: false, index: idx() }) });
+    items.push({ label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) });
+    items.push({ label: 'Save link as …', click: () => wc.downloadURL(p.linkURL) });
+    if (MediaSniffer.siteNeedsYtDlp(p.linkURL)) items.push({ label: 'Download linked video (yt-dlp)', click: () => startYtDlp(p.linkURL, false) });
     items.push({ type: 'separator' });
   }
   if (p.mediaType === 'image' && p.srcURL) {
-    items.push({ label: 'Bild herunterladen', click: () => downloadMedia(p.srcURL, tab) });
-    items.push({ label: 'Bild in neuem Tab öffnen', click: () => createTab(p.srcURL, { active: false, index: idx() }) });
-    items.push({ label: 'Bild kopieren', click: () => wc.copyImageAt(p.x, p.y) });
-    items.push({ label: 'Bildadresse kopieren', click: () => clipboard.writeText(p.srcURL) });
+    items.push({ label: 'Download image', click: () => downloadMedia(p.srcURL, tab) });
+    items.push({ label: 'Open image in new tab', click: () => createTab(p.srcURL, { active: false, index: idx() }) });
+    items.push({ label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) });
+    items.push({ label: 'Copy image address', click: () => clipboard.writeText(p.srcURL) });
     items.push({ type: 'separator' });
   }
   if ((p.mediaType === 'video' || p.mediaType === 'audio')) {
     const direct = p.srcURL && /^https?:/.test(p.srcURL);
-    if (p.mediaType === 'video') items.push({ label: 'Bild-in-Bild', click: () => pictureInPicture(wc, p.x, p.y) });
-    if (direct) items.push({ label: p.mediaType === 'video' ? 'Video herunterladen' : 'Audio herunterladen', click: () => downloadMedia(p.srcURL, tab) });
-    items.push({ label: 'Mit yt-dlp herunterladen', click: () => startYtDlp(tab.url, false) });
-    items.push({ label: 'Nur Audio herunterladen (yt-dlp)', click: () => startYtDlp(tab.url, true) });
-    if (direct) items.push({ label: 'Medienadresse kopieren', click: () => clipboard.writeText(p.srcURL) });
+    if (p.mediaType === 'video') items.push({ label: 'Picture in picture', click: () => pictureInPicture(wc, p.x, p.y) });
+    if (direct) items.push({ label: p.mediaType === 'video' ? 'Download video' : 'Download audio', click: () => downloadMedia(p.srcURL, tab) });
+    items.push({ label: 'Download with yt-dlp', click: () => startYtDlp(tab.url, false) });
+    items.push({ label: 'Download audio only (yt-dlp)', click: () => startYtDlp(tab.url, true) });
+    if (direct) items.push({ label: 'Copy media address', click: () => clipboard.writeText(p.srcURL) });
     items.push({ type: 'separator' });
   }
   if (p.selectionText && !p.isEditable) {
     const sel = p.selectionText.trim().slice(0, 80);
-    items.push({ label: 'Kopieren', role: 'copy' });
-    items.push({ label: `Nach „${sel.length > 30 ? sel.slice(0, 30) + '…' : sel}“ suchen`, click: () => createTab(toUrl(p.selectionText), { index: idx() }) });
+    items.push({ label: 'Copy', role: 'copy' });
+    items.push({ label: `Search for “${sel.length > 30 ? sel.slice(0, 30) + '…' : sel}”`, click: () => createTab(toUrl(p.selectionText), { index: idx() }) });
     items.push({ type: 'separator' });
   }
   if (p.isEditable) {
     for (const s of p.dictionarySuggestions || []) items.push({ label: s, click: () => wc.replaceMisspelling(s) });
-    if (p.misspelledWord) items.push({ label: 'Zum Wörterbuch hinzufügen', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
-    items.push({ label: 'Rückgängig', role: 'undo' }, { label: 'Ausschneiden', role: 'cut' }, { label: 'Kopieren', role: 'copy' },
-      { label: 'Einfügen', role: 'paste' }, { label: 'Alles auswählen', role: 'selectAll' }, { type: 'separator' });
+    if (p.misspelledWord) items.push({ label: 'Add to dictionary', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
+    items.push({ label: 'Undo', role: 'undo' }, { label: 'Cut', role: 'cut' }, { label: 'Copy', role: 'copy' },
+      { label: 'Paste', role: 'paste' }, { label: 'Select all', role: 'selectAll' }, { type: 'separator' });
   }
   if (!p.linkURL && !p.selectionText && !p.isEditable && !p.mediaType?.match(/image|video|audio/)) {
-    items.push({ label: 'Zurück', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
-    items.push({ label: 'Vorwärts', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() });
-    items.push({ label: 'Neu laden', click: () => wc.reload() });
+    items.push({ label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
+    items.push({ label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() });
+    items.push({ label: 'Reload', click: () => wc.reload() });
     items.push({ type: 'separator' });
-    items.push({ label: 'Seite speichern unter …', click: () => savePage(tab) });
-    items.push({ label: 'Medien dieser Seite anzeigen', click: () => sendUi('toggle-panel', 'media') });
-    items.push({ label: 'Seitenquelltext anzeigen', click: () => createTab('view-source:' + tab.url, { index: idx() }) });
+    items.push({ label: 'Save page as …', click: () => savePage(tab) });
+    items.push({ label: 'Show media on this page', click: () => sendUi('toggle-panel', 'media') });
+    items.push({ label: 'View page source', click: () => createTab('view-source:' + tab.url, { index: idx() }) });
     items.push({ type: 'separator' });
   }
   if (crx && !tab.private) { try { const ext = crx.getContextMenuItems(wc, p); if (ext.length) items.push(...ext, { type: 'separator' }); } catch {} }
-  items.push({ label: 'Untersuchen', click: () => { wc.inspectElement(p.x, p.y); } });
+  items.push({ label: 'Inspect', click: () => { wc.inspectElement(p.x, p.y); } });
   Menu.buildFromTemplate(items).popup({ window: win });
 }
 
-// Bild-in-Bild: Video unter dem Mauszeiger, sonst das erste laufende Video der Seite
+// Picture in picture: the video under the cursor, otherwise the first playing video
 function pictureInPicture(wc, x, y) {
   const js = `(() => {
     let v = ${x === undefined ? 'null' : `document.elementFromPoint(${x}, ${y})`};
@@ -539,7 +541,7 @@ function pictureInPicture(wc, x, y) {
   wc.executeJavaScript(js, true).catch(() => {});
 }
 
-// Screenshot des sichtbaren Bereichs: speichert PNG in Bilder\Kernel und kopiert ihn in die Zwischenablage
+// Screenshot of the visible area: saves a PNG to Pictures\Kernel and copies it to the clipboard
 async function screenshot() {
   const t = activeTab(); if (!t?.wc) return;
   const img = await t.wc.capturePage();
@@ -547,25 +549,25 @@ async function screenshot() {
   const dir = path.join(app.getPath('pictures'), 'Kernel');
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  const file = path.join(dir, `${sanitize(Store.hostOf(t.url) || 'seite')}_${stamp}.png`);
+  const file = path.join(dir, `${sanitize(Store.hostOf(t.url) || 'page')}_${stamp}.png`);
   fs.writeFileSync(file, img.toPNG());
-  sendUi('toast', { text: 'Screenshot gespeichert und kopiert', action: 'Anzeigen', path: file });
+  sendUi('toast', { text: 'Screenshot saved and copied', action: 'Show', path: file });
 }
 
 function translatePage(t) {
   if (!t || !/^https?:/.test(t.url)) return;
-  createTab('https://translate.google.com/translate?sl=auto&tl=de&u=' + encodeURIComponent(t.url), { index: tabs.indexOf(t) + 1, private: t.private });
+  createTab('https://translate.google.com/translate?sl=auto&tl=en&u=' + encodeURIComponent(t.url), { index: tabs.indexOf(t) + 1, private: t.private });
 }
 
 function engineMenu() {
   const cur = S().searchEngine;
   const set = (k) => { store.setSettings({ searchEngine: k }); broadcastSettings(); };
   Menu.buildFromTemplate([
-    { label: 'Suchmaschine', enabled: false },
+    { label: 'Search engine', enabled: false },
     ...Object.entries(ENGINES).map(([k, e]) => ({ label: e.name, type: 'radio', checked: cur === k, click: () => set(k) })),
-    { label: 'Eigene …', type: 'radio', checked: cur === 'custom', click: () => openInternal('kernel://settings/#general') },
+    { label: 'Custom …', type: 'radio', checked: cur === 'custom', click: () => openInternal('kernel://settings/#general') },
     { type: 'separator' },
-    { label: 'Kürzel: yt, g, w, gh, ddg, br + Suchbegriff', enabled: false },
+    { label: 'Keywords: yt, g, w, gh, ddg, br + search term', enabled: false },
   ]).popup({ window: win });
 }
 
@@ -576,37 +578,37 @@ function shieldMenu() {
   const allowed = adblock.allowed(host);
   const n = t.wc ? adblock.count(t.wc.id) : 0;
   Menu.buildFromTemplate([
-    { label: !S().adblock ? 'Werbeblocker ist aus' : allowed ? `Auf ${host} ausgeschaltet` : `${n} blockiert auf dieser Seite`, enabled: false },
+    { label: !S().adblock ? 'Ad blocker is off' : allowed ? `Off on ${host}` : `${n} blocked on this page`, enabled: false },
     { type: 'separator' },
-    { label: 'Werbeblocker auf dieser Seite', type: 'checkbox', checked: S().adblock && !allowed, enabled: S().adblock && web, click: async () => {
+    { label: 'Ad blocker on this site', type: 'checkbox', checked: S().adblock && !allowed, enabled: S().adblock && web, click: async () => {
       const list = (S().adblockAllow || []).filter(h => h !== host);
       if (!allowed) list.push(host);
       store.setSettings({ adblockAllow: list }); broadcastSettings(); sendTabs();
       t.wc?.reload();
     } },
-    { label: 'Werbeblocker überall', type: 'checkbox', checked: !!S().adblock, click: async () => {
+    { label: 'Ad blocker everywhere', type: 'checkbox', checked: !!S().adblock, click: async () => {
       store.setSettings({ adblock: !S().adblock }); broadcastSettings(); await adblock.reapply(); sendTabs(); t.wc?.reload();
     } },
     { type: 'separator' },
-    { label: 'Einstellungen …', click: () => openInternal('kernel://settings/#privacy') },
+    { label: 'Settings …', click: () => openInternal('kernel://settings/#privacy') },
   ]).popup({ window: win });
 }
 
 async function savePage(tab) {
   const { filePath, canceled } = await dialog.showSaveDialog(win, {
-    defaultPath: path.join(saveDir(), sanitize(tab.title || 'seite') + '.html'),
-    filters: [{ name: 'Webseite, komplett', extensions: ['html'] }],
+    defaultPath: path.join(saveDir(), sanitize(tab.title || 'page') + '.html'),
+    filters: [{ name: 'Web page, complete', extensions: ['html'] }],
   });
-  if (!canceled && filePath) tab.wc.savePage(filePath, 'HTMLComplete').catch(e => dialog.showErrorBox('Speichern fehlgeschlagen', e.message));
+  if (!canceled && filePath) tab.wc.savePage(filePath, 'HTMLComplete').catch(e => dialog.showErrorBox('Saving failed', e.message));
 }
 
 // ------------------------------------------------------------------
-// Medien & Downloads
+// Media & downloads
 // ------------------------------------------------------------------
 function downloadMedia(url, tab) {
   if (/\.m3u8(\?|$)|\.mpd(\?|$)/i.test(url)) return startYtDlp(url, false, tab?.url);
   downloader.download((tab?.wc || win.webContents).session, url, { saveDir: saveDir(), referrer: tab?.url })
-    .catch(e => dialog.showErrorBox('Download fehlgeschlagen', String(e.message || e)));
+    .catch(e => dialog.showErrorBox('Download failed', String(e.message || e)));
   sendUi('toggle-panel', 'downloads-open');
 }
 
@@ -615,34 +617,34 @@ function startYtDlp(url, audioOnly, referrer = '') {
     media.ytDlpDownload(url, { saveDir: saveDir(), audioOnly, referrer });
     sendUi('toggle-panel', 'downloads-open');
   } catch (e) {
-    const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['yt-dlp jetzt installieren', 'Abbrechen'], defaultId: 0, cancelId: 1,
-      title: 'yt-dlp fehlt', message: 'Für dieses Video wird yt-dlp benötigt.',
-      detail: 'yt-dlp ist ein freies Open-Source-Tool, das Videos von YouTube, X, TikTok, Instagram, Twitch und über 1000 anderen Seiten laden kann. Kernel lädt die offizielle Version von GitHub (ca. 18 MB).' });
-    if (r === 0) media.installYtDlp().then(() => startYtDlp(url, audioOnly, referrer)).catch(err => dialog.showErrorBox('Installation fehlgeschlagen', err.message));
+    const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Install yt-dlp now', 'Cancel'], defaultId: 0, cancelId: 1,
+      title: 'yt-dlp missing', message: 'This video needs yt-dlp.',
+      detail: 'yt-dlp is a free open-source tool that can download videos from YouTube, X, TikTok, Instagram, Twitch and over 1000 other sites. Kernel downloads the official version from GitHub (about 18 MB).' });
+    if (r === 0) media.installYtDlp().then(() => startYtDlp(url, audioOnly, referrer)).catch(err => dialog.showErrorBox('Installation failed', err.message));
   }
 }
 
 // ------------------------------------------------------------------
-// Sitzung (Netzwerk, Blocker, Rechte)
+// Session (network, blocker, permissions)
 // ------------------------------------------------------------------
 function setupSession(ses) {
-  if (!LOGIN_UA) LOGIN_UA = ses.getUserAgent(); // Original-Kennung inkl. Electron-Token
+  if (!LOGIN_UA) LOGIN_UA = ses.getUserAgent(); // original user agent incl. Electron token
   const ua = ses.getUserAgent().replace(/ Electron\/\S+/, '').replace(/ kernel-browser\/\S+/, '').replace(/ Kernel\/\S+/, '');
-  // Seiten in Systemsprache anfordern (sonst liefern viele Seiten Englisch)
-  const langs = [...new Set([...app.getPreferredSystemLanguages(), 'de-DE', 'en-US'])].slice(0, 4);
+  // Accept-Language: English first, then the system languages
+  const langs = [...new Set(['en-US', ...app.getPreferredSystemLanguages()])].slice(0, 4);
   const accept = langs.flatMap((l, i) => { const base = l.split('-')[0]; return [i ? `${l};q=${(0.9 - i * 0.2).toFixed(1)}` : l, `${base};q=${(0.8 - i * 0.2).toFixed(1)}`]; })
     .filter((x, i, arr) => arr.findIndex(y => y.split(';')[0] === x.split(';')[0]) === i && !/q=-|q=0\.0/.test(x)).join(',');
   ses.setUserAgent(ua, accept);
   app.userAgentFallback = ua;
   chromeUA = ua;
-  // Anfragen an die Google-Anmeldung: Firefox-Kennung, keine Chromium-Client-Hints (sonst passt es nicht zusammen)
+  // requests to Google sign-in: send the original Electron user agent
   ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
     const h = d.requestHeaders;
     h['User-Agent'] = LOGIN_UA;
     cb({ requestHeaders: h });
   });
 
-  ses.setSpellCheckerLanguages(['de-DE', 'en-US']);
+  ses.setSpellCheckerLanguages(['en-US', ...app.getPreferredSystemLanguages().filter(l => ses.availableSpellCheckerLanguages.includes(l) && l !== 'en-US').slice(0, 1)]);
   adblock.apply(ses);
   media.attach(ses);
 
@@ -661,8 +663,8 @@ function setupSession(ses) {
   });
 
   const ALWAYS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock', 'window-management']);
-  const NAMES = { media: 'Kamera/Mikrofon', geolocation: 'Standort', notifications: 'Benachrichtigungen', midi: 'MIDI-Geräte',
-    midiSysex: 'MIDI-Geräte', 'clipboard-read': 'Zwischenablage lesen', 'display-capture': 'Bildschirm aufnehmen', idleDetection: 'Aktivitätserkennung' };
+  const NAMES = { media: 'camera/microphone', geolocation: 'your location', notifications: 'notifications', midi: 'MIDI devices',
+    midiSysex: 'MIDI devices', 'clipboard-read': 'read the clipboard', 'display-capture': 'capture the screen', idleDetection: 'idle detection' };
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
     if (ALWAYS.has(permission)) return cb(true);
     let origin = ''; try { origin = new URL(details.requestingUrl || wc.getURL()).origin; } catch {}
@@ -670,22 +672,22 @@ function setupSession(ses) {
     const key = origin + '|' + permission;
     if (permissionMemory.has(key)) return cb(permissionMemory.get(key));
     const label = NAMES[permission] || permission;
-    dialog.showMessageBox(win, { type: 'question', buttons: ['Erlauben', 'Blockieren'], defaultId: 1, cancelId: 1, noLink: true,
-      title: 'Berechtigung', message: `${new URL(origin || 'https://unbekannt').hostname} möchte auf ${label} zugreifen.` })
+    dialog.showMessageBox(win, { type: 'question', buttons: ['Allow', 'Block'], defaultId: 1, cancelId: 1, noLink: true,
+      title: 'Permission', message: `${new URL(origin || 'https://unknown').hostname} wants to access ${label}.` })
       .then(r => { const ok = r.response === 0; permissionMemory.set(key, ok); cb(ok); });
   });
 }
 
 function ensurePrivateSession() {
   if (privateSession) return privateSession;
-  privateSession = session.fromPartition('kernel-private'); // ohne "persist:" = nur im Arbeitsspeicher
+  privateSession = session.fromPartition('kernel-private'); // without "persist:" = memory only
   setupSession(privateSession);
   privateSession.protocol.handle('kernel', kernelHandler);
   return privateSession;
 }
 
 // ------------------------------------------------------------------
-// Interne Seiten kernel://...
+// Internal pages kernel://...
 // ------------------------------------------------------------------
 function setupProtocol() {
   protocol.handle('kernel', kernelHandler);
@@ -699,14 +701,14 @@ function kernelHandler(req) {
     }
     let file = u.pathname === '/' || u.pathname === '' ? u.hostname + '.html' : u.pathname.slice(1);
     const full = path.normalize(path.join(PAGES, file));
-    if (!full.startsWith(PAGES) || !fs.existsSync(full)) return new Response('Nicht gefunden', { status: 404 });
+    if (!full.startsWith(PAGES) || !fs.existsSync(full)) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(full).toString());
   }
 }
 
 
 // ------------------------------------------------------------------
-// Schwebendes Fenster über der Seite: Vorschläge unter der Adressleiste + Tab-Suche (Strg+Umschalt+A)
+// Floating window above the page: address bar suggestions + tab search (Ctrl+Shift+A)
 // ------------------------------------------------------------------
 let popupView = null, popupReady = false, popupPending = null;
 const pop = { mode: null, items: [], sel: -1, query: '', height: 0 };
@@ -717,7 +719,7 @@ function ensurePopup() {
   const pwc = popupView.webContents;
   pwc.loadFile(path.join(ROOT, 'ui', 'popup.html'));
   pwc.once('did-finish-load', () => { popupReady = true; if (popupPending) { pwc.send('popup-data', popupPending); popupPending = null; } });
-  // Bei Vorschlägen bleibt das Tippen in der Adressleiste: Fokus sofort zurückgeben
+  // with suggestions, typing stays in the address bar: give focus back immediately
   pwc.on('focus', () => { if (pop.mode === 'suggest' && win) win.webContents.focus(); });
   pwc.on('blur', () => { if (pop.mode === 'tabs') setTimeout(() => { if (pop.mode === 'tabs' && !pwc.isFocused()) hidePopup(); }, 80); });
   pwc.on('before-input-event', (e, input) => {
@@ -747,7 +749,7 @@ function placePopup() {
 }
 function showPopup() {
   ensurePopup();
-  win.contentView.addChildView(popupView); // nach oben holen (neue Tabs liegen sonst darüber)
+  win.contentView.addChildView(popupView); // bring to front (new tabs would otherwise cover it)
   popupView.setVisible(true);
   placePopup();
 }
@@ -758,7 +760,7 @@ function hidePopup(focusPage = false) {
   if (focusPage && was) activeTab()?.wc?.focus();
 }
 
-// ---- Vorschläge ----
+// ---- Suggestions ----
 const PRETTY = (u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 function localSuggestions(text) {
   const q = text.trim();
@@ -770,18 +772,18 @@ function localSuggestions(text) {
   const looksUrl = !/\s/.test(q) && (/^[^\s/]+\.[a-z]{2,}(:\d+)?(\/|$)/i.test(q) || /^(https?|kernel|file):/i.test(q) || /^localhost(:\d+)?/i.test(q));
   const inline = suggest(q);
   if (inline && !/\s/.test(q)) { const u = toUrl(inline); items.push({ type: 'url', url: u, title: PRETTY(u), sub: '', icon: 'history', favicon: fav(u) }); seen.add(PRETTY(u)); }
-  else if (looksUrl) { const u = toUrl(q); items.push({ type: 'url', url: u, title: PRETTY(u), sub: 'Website öffnen', icon: 'globe' }); seen.add(PRETTY(u)); }
-  items.push({ type: 'search', text: q, title: q, sub: `Mit ${engineInfo().name} suchen`, icon: 'search' });
-  // offene Tabs
+  else if (looksUrl) { const u = toUrl(q); items.push({ type: 'url', url: u, title: PRETTY(u), sub: 'Open website', icon: 'globe' }); seen.add(PRETTY(u)); }
+  items.push({ type: 'search', text: q, title: q, sub: `Search with ${engineInfo().name}`, icon: 'search' });
+  // open tabs
   let nTabs = 0;
   for (const t of tabs) {
     if (nTabs >= 2) break;
     if (t.id === activeId || t.private || !/^https?:/.test(t.url)) continue;
     if (!terms.every(x => ((t.title || '') + ' ' + t.url).toLowerCase().includes(x))) continue;
-    items.push({ type: 'tab', id: t.id, title: t.title || PRETTY(t.url), sub: PRETTY(t.url), icon: 'tab', favicon: t.favicon, tag: 'Zu Tab wechseln' });
+    items.push({ type: 'tab', id: t.id, title: t.title || PRETTY(t.url), sub: PRETTY(t.url), icon: 'tab', favicon: t.favicon, tag: 'Switch to tab' });
     seen.add(PRETTY(t.url)); nTabs++;
   }
-  // Verlauf + Lesezeichen
+  // history + bookmarks
   const scored = new Map();
   const consider = (url, title, w, bm) => {
     if (!/^https?:/.test(url)) return;
@@ -807,9 +809,9 @@ async function remoteSuggestions(q) {
   const hit = sugCache.get(key);
   if (hit && Date.now() - hit.t < 120000) return hit.v;
   const eng = S().searchEngine;
-  const url = eng === 'google' ? `https://suggestqueries.google.com/complete/search?client=firefox&hl=de&q=${encodeURIComponent(q)}`
+  const url = eng === 'google' ? `https://suggestqueries.google.com/complete/search?client=firefox&hl=en&q=${encodeURIComponent(q)}`
     : eng === 'brave' ? `https://search.brave.com/api/suggest?q=${encodeURIComponent(q)}`
-    : `https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list&kl=de-de`;
+    : `https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list&kl=us-en`;
   try {
     const r = await session.defaultSession.fetch(url, { signal: AbortSignal.timeout(1500) });
     const j = await r.json();
@@ -847,15 +849,15 @@ function openSuggestItem(it, newTab) {
 function showTabSearch() {
   if (pop.mode === 'tabs') { hidePopup(true); return; }
   pop.mode = 'tabs'; pop.height = 0; pop.sel = 0; pop.query = '';
-  pop.items = tabs.map(t => ({ id: t.id, title: t.url.startsWith('kernel://newtab') ? 'Neuer Tab' : (t.title || PRETTY(t.url)), sub: t.url.startsWith('kernel://') ? '' : PRETTY(t.url),
-    favicon: t.favicon, icon: 'tab', tag: t.id === activeId ? 'Aktiv' : t.pinned ? 'Angeheftet' : t.sleeping ? 'Schläft' : '' }));
+  pop.items = tabs.map(t => ({ id: t.id, title: t.url.startsWith('kernel://newtab') ? 'New tab' : (t.title || PRETTY(t.url)), sub: t.url.startsWith('kernel://') ? '' : PRETTY(t.url),
+    favicon: t.favicon, icon: 'tab', tag: t.id === activeId ? 'Active' : t.pinned ? 'Pinned' : t.sleeping ? 'Sleeping' : '' }));
   showPopup(); sendPopup({ reset: true });
   popupView.webContents.focus();
 }
 
 
 // ------------------------------------------------------------------
-// Standardbrowser (Windows): Kernel als Browser registrieren, dann wählt der Nutzer ihn in den Windows-Einstellungen
+// Default browser (Windows): register Kernel as a browser, then the user picks it in Windows Settings
 // ------------------------------------------------------------------
 function reg(args) {
   return new Promise((res, rej) => require('child_process').execFile('reg', args, { windowsHide: true }, (err, out) => err ? rej(err) : res(String(out))));
@@ -869,7 +871,7 @@ async function registerAsBrowser() {
     [base + '\\DefaultIcon', null, icon],
     [base + '\\shell\\open\\command', null, `"${exe}"`],
     [base + '\\Capabilities', 'ApplicationName', 'Kernel'],
-    [base + '\\Capabilities', 'ApplicationDescription', 'Kernel – schlichter, schneller Browser'],
+    [base + '\\Capabilities', 'ApplicationDescription', 'Kernel – a clean, fast browser'],
     [base + '\\Capabilities', 'ApplicationIcon', icon],
     [base + '\\Capabilities\\StartMenu', 'StartMenuInternet', 'Kernel'],
     [base + '\\Capabilities\\URLAssociations', 'http', 'KernelURL'],
@@ -881,7 +883,7 @@ async function registerAsBrowser() {
     ['HKCU\\Software\\Classes\\KernelURL', 'URL Protocol', ''],
     ['HKCU\\Software\\Classes\\KernelURL\\DefaultIcon', null, icon],
     ['HKCU\\Software\\Classes\\KernelURL\\shell\\open\\command', null, `"${exe}" "%1"`],
-    ['HKCU\\Software\\Classes\\KernelHTML', null, 'Kernel HTML-Dokument'],
+    ['HKCU\\Software\\Classes\\KernelHTML', null, 'Kernel HTML document'],
     ['HKCU\\Software\\Classes\\KernelHTML\\DefaultIcon', null, icon],
     ['HKCU\\Software\\Classes\\KernelHTML\\shell\\open\\command', null, `"${exe}" "%1"`],
   ];
@@ -891,7 +893,7 @@ async function isDefaultBrowser() {
   try { return /KernelURL/.test(await reg(['query', 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice', '/v', 'ProgId'])); }
   catch { return false; }
 }
-// Adresse aus Startargumenten (Link aus anderer App oder .html-Datei)
+// address from launch arguments (link from another app or .html file)
 function urlFromArgv(argv) {
   for (const a of argv.slice(1)) {
     if (/^https?:\/\//i.test(a)) return a;
@@ -902,7 +904,7 @@ function urlFromArgv(argv) {
 
 
 // ------------------------------------------------------------------
-// Erweiterungen: Puzzle-Menü + Popup-Fenster der Erweiterung
+// Extensions: puzzle menu + extension popup window
 // ------------------------------------------------------------------
 let extView = null;
 function hideExtPopup() { if (extView) { try { win.contentView.removeChildView(extView); extView.webContents.close(); } catch {} extView = null; } }
@@ -930,12 +932,12 @@ function openExtPopup(url, anchor) {
 }
 const STORE_DETAIL = /^https:\/\/(chromewebstore\.google\.com\/detail|chrome\.google\.com\/webstore\/detail)\//;
 async function extInstall(input) {
-  sendUi('toast', { text: 'Erweiterung wird installiert …' });
+  sendUi('toast', { text: 'Installing extension …' });
   try {
     const r = await extensions.install(input);
-    sendUi('toast', { text: `${r.name} ist installiert`, action: r.popup ? 'Öffnen' : r.options ? 'Optionen' : '', cmd: r.popup || r.options ? 'ext-open' : '', arg: r.storeId });
+    sendUi('toast', { text: `${r.name} is installed`, action: r.popup ? 'Open' : r.options ? 'Options' : '', cmd: r.popup || r.options ? 'ext-open' : '', arg: r.storeId });
     return r;
-  } catch (e) { sendUi('toast', { text: 'Installation fehlgeschlagen: ' + e.message }); throw e; }
+  } catch (e) { sendUi('toast', { text: 'Installation failed: ' + e.message }); throw e; }
 }
 function activateExtension(e, anchor) {
   const t = activeTab();
@@ -957,10 +959,10 @@ function extMenu(anchor) {
     return { label: e.name, icon, click: () => activateExtension(e, anchor) };
   });
   const tpl = [];
-  if (STORE_DETAIL.test(t?.url || '')) tpl.push({ label: 'Diese Erweiterung zu Kernel hinzufügen', click: () => extInstall(t.url).catch(() => {}) }, { type: 'separator' });
+  if (STORE_DETAIL.test(t?.url || '')) tpl.push({ label: 'Add this extension to Kernel', click: () => extInstall(t.url).catch(() => {}) }, { type: 'separator' });
   if (items.length) tpl.push(...items, { type: 'separator' });
-  else tpl.push({ label: 'Noch keine Erweiterungen', enabled: false }, { label: 'Chrome Web Store öffnen', click: () => createTab('https://chromewebstore.google.com/') }, { type: 'separator' });
-  tpl.push({ label: 'Erweiterungen verwalten …', click: () => openInternal('kernel://settings/#extensions') });
+  else tpl.push({ label: 'No extensions yet', enabled: false }, { label: 'Open Chrome Web Store', click: () => createTab('https://chromewebstore.google.com/') }, { type: 'separator' });
+  tpl.push({ label: 'Manage extensions …', click: () => openInternal('kernel://settings/#extensions') });
   Menu.buildFromTemplate(tpl).popup({ window: win, x: anchor ? Math.round(anchor.x) : undefined, y: anchor ? Math.round(anchor.y + anchor.h) : undefined });
 }
 
@@ -1012,7 +1014,7 @@ function setupIpc() {
       case 'zoom': zoom(a[0]); return;
       case 'suggest': {
         const sug = suggest(a[0]);
-        // Verbindung zum wahrscheinlichen Ziel schon beim Tippen aufbauen
+        // connect to the likely target while typing
         if (sug) { try { (t?.wc?.session || session.defaultSession).preconnect({ url: 'https://' + sug.split('/')[0], numSockets: 1 }); } catch {} }
         return sug;
       }
@@ -1041,14 +1043,14 @@ function setupIpc() {
       case 'pw-never': { const p = pendingPw.get(a[0]); if (p) { store.neverSave.push(Store.hostOf(p.origin)); store._write('never-save.json', store.neverSave); pendingPw.delete(a[0]); sendTabs(); } return; }
       case 'pw-dismiss': pendingPw.delete(a[0]); sendTabs(); return;
       case 'engine-menu': engineMenu(); return;
-      case 'copy-link': if (t && /^https?:/.test(t.url)) { clipboard.writeText(t.url); sendUi('toast', { text: 'Link kopiert' }); } return;
+      case 'copy-link': if (t && /^https?:/.test(t.url)) { clipboard.writeText(t.url); sendUi('toast', { text: 'Link copied' }); } return;
       case 'screenshot': screenshot(); return;
       case 'passwords': openInternal('kernel://settings/#passwords'); return;
       case 'open-settings': openInternal('kernel://settings/' + (a[0] ? '#' + a[0] : '')); return;
     }
   });
 
-  // --- schwebendes Fenster (Vorschläge / Tab-Suche) ---
+  // --- floating window (suggestions / tab search) ---
   ipcMain.handle('popup', (e, action, ...a) => {
     if (!popupView || e.sender !== popupView.webContents) return;
     switch (action) {
@@ -1059,9 +1061,9 @@ function setupIpc() {
     }
   });
 
-  // --- interne Seiten (Einstellungen, Neuer Tab, Verlauf) ---
+  // --- internal pages (settings, new tab, history) ---
   ipcMain.handle('page', async (e, action, ...a) => {
-    if (!fromInternal(e)) throw new Error('nicht erlaubt');
+    if (!fromInternal(e)) throw new Error('not allowed');
     switch (action) {
       case 'settings': return S();
       case 'set': {
@@ -1081,10 +1083,10 @@ function setupIpc() {
       case 'search': return toUrl(a[0]);
       case 'navigate': { const tab = tabByWc(e.sender); if (tab) tab.wc.loadURL(toUrl(a[0])); return; }
       case 'open': createTab(a[0]); return;
-      // Speicher
+      // Memory
       case 'memory': return memoryReport();
       case 'sleep-all': { let n = 0; for (const t of tabs) if (sleepTab(t)) n++; sendTabs(); return n; }
-      // Passwörter
+      // Passwords
       case 'pw-list': return store.listPasswords();
       case 'pw-upsert': return store.upsertPassword(a[0]);
       case 'pw-delete': store.deletePassword(a[0]); return;
@@ -1097,10 +1099,10 @@ function setupIpc() {
         return { ...r, total: list.length, file };
       }
       case 'pw-export': {
-        const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Exportieren', 'Abbrechen'], defaultId: 1, cancelId: 1,
-          message: 'Passwörter unverschlüsselt exportieren?', detail: 'Jeder, der die CSV-Datei öffnen kann, sieht alle Passwörter. Lösche die Datei nach dem Import.' });
+        const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Export', 'Cancel'], defaultId: 1, cancelId: 1,
+          message: 'Export passwords unencrypted?', detail: 'Anyone who can open the CSV file can see all passwords. Delete the file after importing it elsewhere.' });
         if (r.response !== 0) return false;
-        const s = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), 'Kernel-Passwoerter.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
+        const s = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), 'Kernel-passwords.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
         if (s.canceled) return false;
         fs.writeFileSync(s.filePath, importer.passwordsToCsv(store.listPasswords()), 'utf8');
         return s.filePath;
@@ -1108,12 +1110,12 @@ function setupIpc() {
       case 'never-list': return store.neverSave;
       case 'never-remove': store.neverSave = store.neverSave.filter(h => h !== a[0]); store._write('never-save.json', store.neverSave); return;
       case 'copy': clipboard.writeText(String(a[0] ?? '')); if (a[1]) setTimeout(() => { if (clipboard.readText() === a[0]) clipboard.clear(); }, 30000); return;
-      // Lesezeichen & Import
+      // Bookmarks & import
       case 'profiles': return importer.chromiumProfiles();
       case 'import-bookmarks': {
         let list;
         if (a[0] === 'html') {
-          const file = (await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Lesezeichen-HTML', extensions: ['html', 'htm'] }] })).filePaths?.[0];
+          const file = (await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Bookmarks HTML', extensions: ['html', 'htm'] }] })).filePaths?.[0];
           if (!file) return null;
           list = importer.bookmarksFromHtml(fs.readFileSync(file, 'utf8'));
         } else list = importer.readChromiumBookmarks(a[0]);
@@ -1125,7 +1127,7 @@ function setupIpc() {
       case 'bookmarks': return store.bookmarks;
       case 'bm-update': store.updateBookmark(a[0], a[1]); sendUi('bookmarks', store.bookmarks); return;
       case 'bm-delete': store.removeBookmark(a[0]); sendUi('bookmarks', store.bookmarks); sendTabs(); return;
-      // Verlauf & Daten
+      // History & data
       case 'history': {
         const q = (a[0] || '').toLowerCase();
         const list = q ? store.history.filter(h => h.url.toLowerCase().includes(q) || (h.title || '').toLowerCase().includes(q)) : store.history;
@@ -1140,7 +1142,7 @@ function setupIpc() {
       case 'shortcut-sources': return importer.chromiumProfiles().map(p => ({ ...p, count: importer.readChromiumShortcuts(p.dir).length })).filter(p => p.count);
       case 'shortcuts-import': { if (!importer.chromiumProfiles().some(p => p.dir === a[0])) return []; return importer.readChromiumShortcuts(a[0]); }
       case 'pick-background': {
-        const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Bilder', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }] });
+        const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }] });
         if (r.canceled || !r.filePaths[0]) return false;
         const ud = app.getPath('userData');
         for (const f of fs.readdirSync(ud)) if (/^newtab-bg\./.test(f)) fs.unlinkSync(path.join(ud, f));
@@ -1154,8 +1156,8 @@ function setupIpc() {
       case 'import-offer': return importOffer();
       case 'update-check': updateInfo = await updater.check(); return updateInfo;
       case 'update-install': {
-        if (!updateInfo?.available) throw new Error('Kein Update verfügbar');
-        if (downloader.hasActive()) throw new Error('Bitte erst die laufenden Downloads abwarten');
+        if (!updateInfo?.available) throw new Error('No update available');
+        if (downloader.hasActive()) throw new Error('Please wait for running downloads to finish first');
         saveState(); store.flush();
         await updater.install(updateInfo, (f) => { if (!e.sender.isDestroyed()) e.sender.send('update-progress', f); });
         return true;
@@ -1167,7 +1169,7 @@ function setupIpc() {
       case 'ext-options': { const e = extensions.list().find(x => x.storeId === a[0]); if (e?.options) createTab(e.options); return; }
       case 'default-browser': return { isDefault: await isDefaultBrowser(), packaged: app.isPackaged };
       case 'make-default': {
-        if (!app.isPackaged) throw new Error('Nur in der installierten App möglich');
+        if (!app.isPackaged) throw new Error('Only possible in the installed app');
         await registerAsBrowser();
         await shell.openExternal('ms-settings:defaultapps?registeredAppUser=Kernel');
         return true;
@@ -1179,14 +1181,14 @@ function setupIpc() {
       case 'clear-history': store.clearHistory(); return;
       case 'clear-cache': await session.defaultSession.clearCache(); return;
       case 'clear-cookies': await session.defaultSession.clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'] }); return;
-      // Medien-Tools
+      // Media tools
       case 'ytdlp-status': return media.ytDlpStatus();
       case 'ytdlp-install': return media.installYtDlp();
-      case 'ytdlp-update': { const bin = media.findTool('yt-dlp'); if (!bin) throw new Error('nicht installiert'); return new Promise(res => { require('child_process').execFile(bin, ['-U'], { windowsHide: true }, (err, out, er) => res(String(out || er || err?.message || '').trim().split('\n').pop())); }); }
+      case 'ytdlp-update': { const bin = media.findTool('yt-dlp'); if (!bin) throw new Error('not installed'); return new Promise(res => { require('child_process').execFile(bin, ['-U'], { windowsHide: true }, (err, out, er) => res(String(out || er || err?.message || '').trim().split('\n').pop())); }); }
     }
   });
 
-  // --- Webseiten (Passwort-Speicher/Autofill, Medien im DOM) ---
+  // --- web pages (password saving/autofill, media in the DOM) ---
   ipcMain.on('web:pw-submit', (e, data) => {
     const tab = tabByWc(e.sender); if (!tab || tab.private || !S().offerToSavePasswords) return;
     const url = e.senderFrame?.url || e.sender.getURL();
@@ -1200,12 +1202,12 @@ function setupIpc() {
     pendingPw.set(tab.id, { origin, username, password: String(data.password).slice(0, 1000), host, update: !!existing, id: existing?.id });
     sendTabs();
   });
-  // Anmelde-Popup: Zugangsdaten für die Seite + ob gerade ein mehrstufiger Login läuft (Benutzername -> Passwort-Seite)
+  // Sign-in popup: credentials for the page + whether a multi-step login is running (username -> password page)
   const site = (h) => h.split('.').slice(-2).join('.');
   ipcMain.handle('web:pw-query', (e) => {
     if (!S().autofillPasswords || tabByWc(e.sender)?.private) return null;
     const url = e.senderFrame?.url || '';
-    if (!/^https:/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(url)) return null; // nur sichere Seiten
+    if (!/^https:/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(url)) return null; // secure pages only
     const host = Store.hostOf(url);
     const creds = store.passwordsFor(url).map(p => ({ username: p.username, password: p.password }));
     if (!creds.length) return null;
@@ -1214,12 +1216,12 @@ function setupIpc() {
     if (pend && pend.until > Date.now() && site(pend.host) === site(host)) auto = pend.username;
     return { host, creds, auto, dismissed: pwDismissed.has(host) };
   });
-  // Nutzer hat im Popup ein Konto gewählt -> auf der nächsten Seite (Passwort-Schritt) einmalig automatisch weitermachen
+  // user picked an account in the popup -> continue automatically once on the next page (password step)
   ipcMain.on('web:pw-chosen', (e, username) => {
     const url = e.senderFrame?.url || '';
     loginPending.set(e.sender.id, { host: Store.hostOf(url), username: String(username || ''), until: Date.now() + 60000 });
   });
-  ipcMain.on('web:pw-auto-used', (e) => loginPending.delete(e.sender.id)); // nur einmal, damit nie eine Login-Schleife entsteht
+  ipcMain.on('web:pw-auto-used', (e) => loginPending.delete(e.sender.id)); // only once, so a login loop can never happen
   ipcMain.on('web:pw-dismiss', (e) => { pwDismissed.add(Store.hostOf(e.senderFrame?.url || '')); });
   ipcMain.handle('web:media-auto', () => !!S().mediaSniffer);
   ipcMain.handle('web:page-config', (e) => ({ mediaAuto: !!S().mediaSniffer, instantLinks: turbo() && S().instantLinks !== false && !tabByWc(e.sender)?.private }));
@@ -1248,7 +1250,7 @@ function suggest(text) {
   return best ? best.replace(/\/$/, '') : null;
 }
 
-// Große, scharfe Symbole für Kacheln: apple-touch-icon / größtes <link rel=icon> der Seite, sonst /favicon.ico
+// Large, sharp tile icons: apple-touch-icon / largest <link rel=icon>, else /favicon.ico
 const iconJobs = new Map();
 async function resolveIcon(pageUrl) {
   let origin; try { origin = new URL(pageUrl).origin; } catch { return ''; }
@@ -1270,7 +1272,7 @@ async function resolveIcon(pageUrl) {
         if (score > bestScore) { bestScore = score; try { best = new URL(href.replace(/&amp;/g, '&'), res.url).href; } catch {} }
       }
     } catch {}
-    // nur wirklich große Symbole merken; kleine liefert der Favicon-Dienst schärfer
+    // only keep really large icons; the favicon service delivers small ones sharper
     if (bestScore < 48 || !/^https?:/.test(best)) best = '';
     store.favicons[key] = best; store._write('favicons.json', store.favicons);
     return best;
@@ -1284,9 +1286,9 @@ async function resolveIcons(urls) {
   return out;
 }
 
-// Erster Start: anbieten (nicht automatisch), Kacheln + Lesezeichen aus dem bisherigen Browser zu übernehmen
+// First start: offer (not automatic) to bring over data from the previous browser
 const BROWSER_ORDER = ['Brave', 'Google Chrome', 'Microsoft Edge', 'Opera GX', 'Opera', 'Vivaldi', 'Thorium', 'Chromium'];
-// Alle Browser-Profile (Chromium-Familie + Firefox-Familie). withEmpty: auch Profile ohne Daten zeigen.
+// All browser profiles (Chromium family + Firefox family). withEmpty: also show profiles without data.
 function allProfiles() { return [...importer.chromiumProfiles().map(p => ({ ...p, kind: 'chromium' })), ...firefox.firefoxProfiles()]; }
 function importSources(withEmpty = false) {
   const order = [...BROWSER_ORDER, 'Firefox', 'LibreWolf', 'Waterfox', 'Floorp', 'Zen'];
@@ -1299,10 +1301,10 @@ function importSources(withEmpty = false) {
     })
     .filter(p => withEmpty || p.passwords || p.bookmarks || p.history || p.tiles);
 }
-// Alles (oder Auswahl) aus einem Browser-Profil übernehmen
+// Import everything (or a selection) from a browser profile
 async function importFromBrowser(dir, what = { passwords: true, bookmarks: true, history: true, tiles: true }) {
   const prof = allProfiles().find(p => p.dir === dir);
-  if (!prof) throw new Error('Profil nicht gefunden');
+  if (!prof) throw new Error('Profile not found');
   const ff = prof.kind === 'firefox';
   const src = ff
     ? { passwords: async () => firefox.readPasswords(dir), bookmarks: () => firefox.readBookmarks(dir), history: () => firefox.readHistory(dir), tiles: () => firefox.readShortcuts(dir) }
@@ -1312,15 +1314,15 @@ async function importFromBrowser(dir, what = { passwords: true, bookmarks: true,
     try {
       const { list, locked } = await src.passwords();
       const x = store.importPasswords(list); r.passwords = x.added; r.updated = x.updated; r.locked = locked;
-    } catch (e) { r.errors.push(e.message === 'locked' ? 'Passwörter: Datei ist gesperrt – bitte den anderen Browser schließen und nochmal versuchen.' : 'Passwörter: ' + e.message); }
+    } catch (e) { r.errors.push(e.message === 'locked' ? 'Passwords: file is locked – please close the other browser and try again.' : 'Passwords: ' + e.message); }
   }
   if (what.bookmarks) {
     try { const before = store.bookmarks.length; src.bookmarks().forEach(b => store.addBookmark(b)); r.bookmarks = store.bookmarks.length - before; }
-    catch (e) { r.errors.push('Lesezeichen: ' + e.message); }
+    catch (e) { r.errors.push('Bookmarks: ' + e.message); }
   }
   if (what.history) {
     try { r.history = store.importHistory(src.history()); }
-    catch (e) { r.errors.push(e.message === 'locked' ? 'Verlauf: Datei ist gesperrt – bitte den anderen Browser schließen.' : 'Verlauf: ' + e.message); }
+    catch (e) { r.errors.push(e.message === 'locked' ? 'History: file is locked – please close the other browser.' : 'History: ' + e.message); }
   }
   if (what.tiles) {
     const tiles = src.tiles();
@@ -1339,16 +1341,16 @@ function importOffer() {
 }
 function importAccept(dir) { return importFromBrowser(dir); }
 
-// Hintergründe von wallhaven.cc (nur jugendfreie Bilder). Liste kommt live von der Wallhaven-API,
-// das gewählte Bild wird einmal geladen, auf Bildschirmgröße verkleinert und lokal gespeichert -> Neuer Tab bleibt schnell.
+// Backgrounds from wallhaven.cc (SFW only). The list comes live from the Wallhaven API;
+// the chosen image is downloaded once, scaled to screen size and stored locally -> new tab stays fast.
 const WH_CATS = {
-  Beliebt: { q: '', c: '100' }, Weltraum: { q: 'space', c: '100' }, Berge: { q: 'mountains', c: '100' }, Natur: { q: 'landscape', c: '100' },
-  Stadt: { q: 'cityscape', c: '100' }, Autos: { q: 'cars', c: '100' }, Minimal: { q: 'minimalism', c: '100' }, Dunkel: { q: 'dark', c: '100' },
-  Abstrakt: { q: 'abstract', c: '100' }, Games: { q: 'video games', c: '100' }, Anime: { q: '', c: '010' },
+  Popular: { q: '', c: '100' }, Space: { q: 'space', c: '100' }, Mountains: { q: 'mountains', c: '100' }, Nature: { q: 'landscape', c: '100' },
+  City: { q: 'cityscape', c: '100' }, Cars: { q: 'cars', c: '100' }, Minimal: { q: 'minimalism', c: '100' }, Dark: { q: 'dark', c: '100' },
+  Abstract: { q: 'abstract', c: '100' }, Games: { q: 'video games', c: '100' }, Anime: { q: '', c: '010' },
 };
 const whCache = new Map();
 async function wallhavenSearch(cat, query, page = 1) {
-  const def = WH_CATS[cat] || WH_CATS.Beliebt;
+  const def = WH_CATS[cat] || WH_CATS.Popular;
   const q = query ? String(query).slice(0, 80) : def.q;
   const params = new URLSearchParams({ q, categories: query ? '110' : def.c, purity: '100', atleast: '1920x1080', ratios: '16x9,16x10,21x9',
     sorting: query ? 'relevance' : 'toplist', topRange: '1y', page: String(Math.max(1, Math.min(50, Number(page) || 1))) });
@@ -1356,7 +1358,7 @@ async function wallhavenSearch(cat, query, page = 1) {
   const hit = whCache.get(url);
   if (hit && Date.now() - hit.t < 3600000) return hit.v;
   const res = await session.defaultSession.fetch(url, { signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error('Wallhaven antwortet nicht (' + res.status + ')');
+  if (!res.ok) throw new Error('Wallhaven is not responding (' + res.status + ')');
   const j = await res.json();
   const v = { last: j.meta?.last_page || 1, items: (j.data || []).filter(d => d.purity === 'sfw')
     .map(d => ({ id: d.id, full: d.path, thumb: d.thumbs?.small || d.thumbs?.large, res: d.resolution, colors: d.colors?.[0] || '' })) };
@@ -1365,12 +1367,12 @@ async function wallhavenSearch(cat, query, page = 1) {
 }
 async function setWallpaper(w) {
   const id = String(w?.id || ''), full = String(w?.full || '');
-  if (!/^[a-z0-9]{4,10}$/.test(id) || !new RegExp(`^https://w\\.wallhaven\\.cc/full/[a-z0-9]{2}/wallhaven-${id}\\.(jpg|png)$`).test(full)) throw new Error('ungültig');
+  if (!/^[a-z0-9]{4,10}$/.test(id) || !new RegExp(`^https://w\\.wallhaven\\.cc/full/[a-z0-9]{2}/wallhaven-${id}\\.(jpg|png)$`).test(full)) throw new Error('invalid');
   const res = await session.defaultSession.fetch(full, { signal: AbortSignal.timeout(60000) });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   let img = nativeImage.createFromBuffer(Buffer.from(await res.arrayBuffer()));
-  if (img.isEmpty()) throw new Error('Bild unlesbar');
-  // auf Bildschirmgröße verkleinern (riesige 6K-Bilder würden jeden neuen Tab bremsen)
+  if (img.isEmpty()) throw new Error('Image unreadable');
+  // scale to screen size (huge 6K images would slow down every new tab)
   const d = require('electron').screen.getPrimaryDisplay();
   const target = Math.min(3840, Math.round(Math.max(d.size.width, d.size.height) * (d.scaleFactor || 1)));
   const sz = img.getSize();
@@ -1406,23 +1408,23 @@ function memoryReport() {
 }
 
 // ------------------------------------------------------------------
-// Menüs
+// Menus
 // ------------------------------------------------------------------
 function tabMenu(id) {
   const t = tabById(id); if (!t) return;
   const i = tabs.indexOf(t);
   Menu.buildFromTemplate([
-    { label: 'Neuer Tab rechts', click: () => createTab(S().homePage, { index: i + 1 }) },
-    { label: 'Neu laden', click: () => t.wc ? t.wc.reload() : activateTab(t.id) },
-    { label: t.pinned ? 'Lösen' : 'Anheften', enabled: !t.private, click: () => togglePin(t) },
-    { label: 'Duplizieren', click: () => createTab(t.url, { index: i + 1, restoreHistory: snapshotHistory(t) }) },
-    { label: t.muted ? 'Ton einschalten' : 'Ton ausschalten', enabled: !!t.wc, click: () => { t.muted = !t.muted; t.wc.setAudioMuted(t.muted); sendTabs(); } },
-    { label: 'Tab schlafen legen', enabled: !t.sleeping && t.id !== activeId, click: () => { sleepTab(t); sendTabs(); } },
+    { label: 'New tab to the right', click: () => createTab(S().homePage, { index: i + 1 }) },
+    { label: 'Reload', click: () => t.wc ? t.wc.reload() : activateTab(t.id) },
+    { label: t.pinned ? 'Unpin' : 'Pin', enabled: !t.private, click: () => togglePin(t) },
+    { label: 'Duplicate', click: () => createTab(t.url, { index: i + 1, restoreHistory: snapshotHistory(t) }) },
+    { label: t.muted ? 'Unmute site' : 'Mute site', enabled: !!t.wc, click: () => { t.muted = !t.muted; t.wc.setAudioMuted(t.muted); sendTabs(); } },
+    { label: 'Put tab to sleep', enabled: !t.sleeping && t.id !== activeId, click: () => { sleepTab(t); sendTabs(); } },
     { type: 'separator' },
-    { label: 'Tab schließen', click: () => closeTab(t.id) },
-    { label: 'Andere Tabs schließen', click: () => tabs.filter(x => x !== t).map(x => x.id).forEach(closeTab) },
-    { label: 'Tabs rechts schließen', click: () => tabs.slice(i + 1).map(x => x.id).forEach(closeTab) },
-    { label: 'Geschlossenen Tab wieder öffnen', enabled: closedTabs.length > 0, click: reopenClosed },
+    { label: 'Close tab', click: () => closeTab(t.id) },
+    { label: 'Close other tabs', click: () => tabs.filter(x => x !== t).map(x => x.id).forEach(closeTab) },
+    { label: 'Close tabs to the right', click: () => tabs.slice(i + 1).map(x => x.id).forEach(closeTab) },
+    { label: 'Reopen closed tab', enabled: closedTabs.length > 0, click: reopenClosed },
   ]).popup({ window: win });
 }
 
@@ -1430,40 +1432,40 @@ function mainMenu() {
   const t = activeTab();
   const web = /^https?:/.test(t?.url || '');
   Menu.buildFromTemplate([
-    { label: 'Neuer Tab', accelerator: 'CmdOrCtrl+T', click: () => createTab(S().homePage) },
-    { label: 'Neuer privater Tab', accelerator: 'CmdOrCtrl+Shift+N', click: () => createTab(S().homePage, { private: true }) },
-    { label: 'Geschlossenen Tab öffnen', accelerator: 'CmdOrCtrl+Shift+T', enabled: closedTabs.length > 0, click: reopenClosed },
+    { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => createTab(S().homePage) },
+    { label: 'New private tab', accelerator: 'CmdOrCtrl+Shift+N', click: () => createTab(S().homePage, { private: true }) },
+    { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', enabled: closedTabs.length > 0, click: reopenClosed },
     { type: 'separator' },
-    { label: 'Verlauf', accelerator: 'CmdOrCtrl+H', click: () => openInternal('kernel://history/') },
+    { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openInternal('kernel://history/') },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => sendUi('toggle-panel', 'downloads') },
-    { label: 'Lesezeichen', click: () => openInternal('kernel://settings/#bookmarks') },
-    { label: 'Passwörter', click: () => openInternal('kernel://settings/#passwords') },
+    { label: 'Bookmarks', click: () => openInternal('kernel://settings/#bookmarks') },
+    { label: 'Passwords', click: () => openInternal('kernel://settings/#passwords') },
     { type: 'separator' },
     { label: `Zoom (${t?.wc ? Math.round(t.wc.getZoomFactor() * 100) : 100} %)`, submenu: [
-      { label: 'Vergrößern', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(0.1) },
-      { label: 'Verkleinern', accelerator: 'CmdOrCtrl+-', click: () => zoom(-0.1) },
-      { label: 'Zurücksetzen', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
+      { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(0.1) },
+      { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-0.1) },
+      { label: 'Reset', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
     ] },
-    { label: 'Auf Seite suchen', accelerator: 'CmdOrCtrl+F', click: () => sendUi('find-open') },
-    { label: 'Diese Seite', submenu: [
-      { label: 'Videos & Bilder laden', accelerator: 'CmdOrCtrl+Shift+M', enabled: web, click: () => sendUi('toggle-panel', 'media') },
+    { label: 'Find on page', accelerator: 'CmdOrCtrl+F', click: () => sendUi('find-open') },
+    { label: 'This page', submenu: [
+      { label: 'Download videos & images', accelerator: 'CmdOrCtrl+Shift+M', enabled: web, click: () => sendUi('toggle-panel', 'media') },
       { label: 'Screenshot', accelerator: 'CmdOrCtrl+Shift+S', enabled: !!t?.wc, click: screenshot },
-      { label: 'Link kopieren', enabled: web, click: () => { clipboard.writeText(t.url); sendUi('toast', { text: 'Link kopiert' }); } },
-      { label: 'Übersetzen', enabled: web, click: () => translatePage(t) },
-      { label: 'Bild-in-Bild', enabled: !!t?.wc, click: () => pictureInPicture(t.wc) },
+      { label: 'Copy link', enabled: web, click: () => { clipboard.writeText(t.url); sendUi('toast', { text: 'Link copied' }); } },
+      { label: 'Translate', enabled: web, click: () => translatePage(t) },
+      { label: 'Picture in picture', enabled: !!t?.wc, click: () => pictureInPicture(t.wc) },
       { type: 'separator' },
-      { label: 'Drucken …', accelerator: 'CmdOrCtrl+P', click: () => t?.wc?.print() },
-      { label: 'Speichern unter …', enabled: !!t?.wc, click: () => savePage(t) },
-      { label: 'Entwicklertools', accelerator: 'F12', click: () => t?.wc?.toggleDevTools() },
+      { label: 'Print …', accelerator: 'CmdOrCtrl+P', click: () => t?.wc?.print() },
+      { label: 'Save as …', enabled: !!t?.wc, click: () => savePage(t) },
+      { label: 'Developer tools', accelerator: 'F12', click: () => t?.wc?.toggleDevTools() },
     ] },
     { type: 'separator' },
-    { label: 'Einstellungen', accelerator: 'CmdOrCtrl+,', click: () => openInternal('kernel://settings/') },
-    { label: 'Beenden', click: () => app.quit() },
+    { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => openInternal('kernel://settings/') },
+    { label: 'Quit', click: () => app.quit() },
   ]).popup({ window: win });
 }
 
 // ------------------------------------------------------------------
-// Fenster & Sitzung wiederherstellen
+// Window & session restore
 // ------------------------------------------------------------------
 function loadState() {
   try {
@@ -1511,8 +1513,8 @@ function createWindow() {
   win.on('leave-full-screen', () => { sendUi('window-fullscreen', false); htmlFullscreen = false; doLayout(); });
   win.on('close', (e) => {
     if (downloader.hasActive()) {
-      const r = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Trotzdem beenden', 'Abbrechen'], defaultId: 1, cancelId: 1,
-        message: 'Es laufen noch Downloads.', detail: 'Wenn du Kernel jetzt schließt, werden sie abgebrochen.' });
+      const r = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Quit anyway', 'Cancel'], defaultId: 1, cancelId: 1,
+        message: 'Downloads are still running.', detail: 'If you close Kernel now, they will be cancelled.' });
       if (r === 1) { e.preventDefault(); return; }
     }
     saveState();
@@ -1526,7 +1528,7 @@ function createWindow() {
       const tab = tabs.find(x => x.url === want?.url) || tabs[0];
       activateTab(tab.id);
     } else {
-      // angeheftete Tabs kommen auch beim Start mit leerem Tab wieder (schlafend, kosten nichts)
+      // pinned tabs also come back when starting with a new tab (asleep, cost nothing)
       for (const t of state?.tabs || []) if (t.pinned) createTab(t.url, { active: false, sleeping: true, restoreHistory: t.history, title: t.title, pinned: true });
       createTab(S().homePage);
     }
@@ -1552,7 +1554,7 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = S().theme;
 
   downloader.on('update', d => sendUi('download', d));
-  downloader.on('completed', d => sendUi('toast', { text: `Download fertig: ${d.filename}`, action: 'Im Ordner zeigen', path: d.savePath }));
+  downloader.on('completed', d => sendUi('toast', { text: `Download complete: ${d.filename}`, action: 'Show in folder', path: d.savePath }));
   media.onChange(wcId => { const a = activeTab(); if (a?.wc?.id === wcId) { sendTabs(); sendUi('media-changed'); } });
   nativeTheme.on('updated', applyTheme);
 
@@ -1566,13 +1568,13 @@ app.whenReady().then(() => {
       removeTab: (wc) => { const t = tabByWc(wc); if (t) closeTab(t.id); },
       createWindow: async (d) => { const urls = [].concat(d.url || []); (urls.length ? urls : [S().homePage]).forEach(u => createTab(u)); return win; },
     });
-  } catch (e) { console.error('Erweiterungs-Schnittstellen nicht verfügbar:', e.message); }
+  } catch (e) { console.error('Extension APIs unavailable:', e.message); }
   extensions.loadAll().catch(() => {});
   setupIpc();
   Menu.setApplicationMenu(null);
   createWindow();
   setInterval(ramSaverTick, 60000);
-  // Turbo: DNS + TLS zu den meistbesuchten Seiten und zur Suchmaschine schon beim Start aufbauen
+  // Turbo: warm up DNS + TLS to the most visited sites and the search engine at startup
   if (turbo()) setTimeout(() => {
     const origins = new Set(topSites().slice(0, 6).map(s => s.url));
     try { origins.add(new URL(toUrl('kernel')).origin); } catch {}

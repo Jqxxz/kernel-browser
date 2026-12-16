@@ -1,251 +1,252 @@
 <!DOCTYPE html>
-<html lang="de"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'">
-<title>Einstellungen</title>
+<title>Settings</title>
 <link rel="stylesheet" href="kernel://settings/common.css">
 <link rel="stylesheet" href="kernel://settings/settings.css">
 </head><body>
 <nav id="nav">
-  <div class="brand">Einstellungen</div>
-  <a href="#general"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>Allgemein</a>
-  <a href="#appearance"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z"/></svg>Aussehen</a>
-  <a href="#passwords"><svg viewBox="0 0 24 24"><circle cx="8" cy="14" r="4"/><path d="M11 11l8-8M16 6l2 2"/></svg>Passwörter</a>
-  <a href="#import"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Daten importieren</a>
-  <a href="#extensions"><svg viewBox="0 0 24 24"><path d="M9 4h4a1.5 1.5 0 0 1 3 0h3v4a1.5 1.5 0 0 0 0 3v4h-3.5a1.5 1.5 0 0 0-3 0H9v-3.5a1.5 1.5 0 0 1 0-3V4z"/></svg>Erweiterungen</a>
-  <a href="#bookmarks"><svg viewBox="0 0 24 24"><path d="M12 4l2.5 5.2 5.5.8-4 3.9.9 5.6L12 16.9 7.1 19.5l.9-5.6-4-3.9 5.5-.8z"/></svg>Lesezeichen</a>
-  <a href="#downloads"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Downloads &amp; Medien</a>
-  <a href="#privacy"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/></svg>Datenschutz</a>
-  <a href="#performance"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>Leistung</a>
-  <a href="#about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>Über Kernel</a>
+  <div class="brand">Settings</div>
+  <a href="#general"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>General</a>
+  <a href="#appearance"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z"/></svg>Appearance</a>
+  <a href="#passwords"><svg viewBox="0 0 24 24"><circle cx="8" cy="14" r="4"/><path d="M11 11l8-8M16 6l2 2"/></svg>Passwords</a>
+  <a href="#import"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Import data</a>
+  <a href="#extensions"><svg viewBox="0 0 24 24"><path d="M9 4h4a1.5 1.5 0 0 1 3 0h3v4a1.5 1.5 0 0 0 0 3v4h-3.5a1.5 1.5 0 0 0-3 0H9v-3.5a1.5 1.5 0 0 1 0-3V4z"/></svg>Extensions</a>
+  <a href="#bookmarks"><svg viewBox="0 0 24 24"><path d="M12 4l2.5 5.2 5.5.8-4 3.9.9 5.6L12 16.9 7.1 19.5l.9-5.6-4-3.9 5.5-.8z"/></svg>Bookmarks</a>
+  <a href="#downloads"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Downloads &amp; media</a>
+  <a href="#privacy"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/></svg>Privacy</a>
+  <a href="#performance"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg>Performance</a>
+  <a href="#about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>About Kernel</a>
 </nav>
 <main>
 
 <section id="general">
-  <h1>Allgemein</h1>
+  <h1>General</h1>
   <div class="group">
-    <div class="opt"><div><b>Standardbrowser</b><p class="muted small" id="default-state">Wird geprüft …</p></div>
-      <button class="btn primary" id="make-default">Als Standard festlegen</button></div>
-    <div class="opt"><div><b>Beim Start</b></div>
-      <div class="seg" data-key="startup"><button data-v="restore">Letzte Tabs öffnen</button><button data-v="newtab">Neuer Tab</button></div></div>
-    <div class="opt"><div><b>Suchmaschine</b></div>
+    <div class="opt"><div><b>Default browser</b><p class="muted small" id="default-state">Checking …</p></div>
+      <button class="btn primary" id="make-default">Make default</button></div>
+    <div class="opt"><div><b>On startup</b></div>
+      <div class="seg" data-key="startup"><button data-v="restore">Open last tabs</button><button data-v="newtab">New tab</button></div></div>
+    <div class="opt"><div><b>Search engine</b></div>
       <select data-key="searchEngine">
         <option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option>
         <option value="brave">Brave Search</option><option value="startpage">Startpage</option><option value="ecosia">Ecosia</option>
-        <option value="custom">Eigene …</option>
+        <option value="custom">Custom …</option>
       </select></div>
-    <div class="opt" data-show="searchEngine=custom"><div><b>Such-URL</b><p class="muted small"><code>%s</code> steht für den Suchbegriff</p></div>
+    <div class="opt" data-show="searchEngine=custom"><div><b>Search URL</b><p class="muted small"><code>%s</code> stands for the search term</p></div>
       <input type="text" data-key="customSearchUrl" style="width:320px"></div>
-    <div class="opt"><div><b>Suchvorschläge beim Tippen</b><p class="muted small">Was du in die Adressleiste tippst, wird dafür an die Suchmaschine geschickt.</p></div>
+    <div class="opt"><div><b>Search suggestions while typing</b><p class="muted small">What you type in the address bar is sent to the search engine for this.</p></div>
       <input type="checkbox" class="switch" data-key="searchSuggestions"></div>
-    <div class="opt"><div><b>Startseite</b></div>
+    <div class="opt"><div><b>Home page</b></div>
       <input type="text" data-key="homePage" style="width:320px"></div>
-    <div class="opt"><div><b>Kacheln im neuen Tab</b><p class="muted small">Hinzufügen, bearbeiten und verschieben direkt auf der Neuer-Tab-Seite.</p></div>
+    <div class="opt"><div><b>Shortcuts on the new tab page</b><p class="muted small">Add, edit and reorder them right on the new tab page.</p></div>
       <input type="checkbox" class="switch" data-key="newTabShowShortcuts"></div>
-    <div class="opt"><div><b>Suchfeld im neuen Tab</b></div>
+    <div class="opt"><div><b>Search box on the new tab page</b></div>
       <input type="checkbox" class="switch" data-key="newTabShowSearch"></div>
   </div>
-  <h2>Such-Kürzel</h2>
+  <h2>Search keywords</h2>
   <div class="group"><div class="pad keys">
-    <div><kbd>yt</kbd> Suchbegriff → YouTube</div><div><kbd>g</kbd> Suchbegriff → Google</div>
-    <div><kbd>w</kbd> Suchbegriff → Wikipedia</div><div><kbd>gh</kbd> Suchbegriff → GitHub</div>
-    <div><kbd>ddg</kbd> Suchbegriff → DuckDuckGo</div><div><kbd>br</kbd> Suchbegriff → Brave Search</div>
+    <div><kbd>yt</kbd> term → YouTube</div><div><kbd>g</kbd> term → Google</div>
+    <div><kbd>w</kbd> term → Wikipedia</div><div><kbd>gh</kbd> term → GitHub</div>
+    <div><kbd>ddg</kbd> term → DuckDuckGo</div><div><kbd>br</kbd> term → Brave Search</div>
   </div></div>
 </section>
 
 <section id="performance">
-  <h1>Leistung</h1>
+  <h1>Performance</h1>
   <div class="group">
-    <div class="opt"><div><b>Modus</b>
-      <p class="muted small">Turbo holt das Maximum heraus. Normal nur, wenn eine Seite Bildfehler zeigt.</p>
-      <p class="small restart-note" id="perf-note" hidden>Wird nach einem Neustart ganz aktiv. <button class="btn sm" id="restart">Neu starten</button></p></div>
+    <div class="opt"><div><b>Mode</b>
+      <p class="muted small">Turbo gets the most out of Kernel. Use Normal only if a page shows graphics glitches.</p>
+      <p class="small restart-note" id="perf-note" hidden>Fully active after a restart. <button class="btn sm" id="restart">Restart</button></p></div>
       <div class="seg" data-key="performanceMode"><button data-v="optimized">Turbo</button><button data-v="normal">Normal</button></div></div>
     <div class="pad turbo-list" data-show="performanceMode=optimized">
-      <div><b>Sofort-Links</b> – zeigst du auf einen Link, lädt die Seite schon im Hintergrund. Beim Klick ist sie meist sofort da.</div>
-      <div><b>Fertiger neuer Tab</b> – ein neuer Tab liegt geladen bereit und erscheint ohne Wartezeit.</div>
-      <div><b>Vorgewärmte Verbindungen</b> – zu deinen meistbesuchten Seiten und der Suchmaschine, schon beim Start.</div>
-      <div><b>Skript-Speicher</b> – große Seiten wie YouTube starten beim nächsten Besuch schneller.</div>
-      <div><b>1 GB Cache</b>, Grafikkarte für Bildaufbau, QUIC-Netzwerk und blitzschnelles Zurück/Vor.</div>
+      <div><b>Instant links</b> – when you point at a link, the page already loads in the background. When you click, it's usually there instantly.</div>
+      <div><b>Ready new tab</b> – a new tab is kept loaded and appears without any wait.</div>
+      <div><b>Pre-warmed connections</b> – to your most visited sites and your search engine, right at startup.</div>
+      <div><b>Script cache</b> – big sites like YouTube start faster on your next visit.</div>
+      <div><b>1 GB cache</b>, GPU rasterization, QUIC networking and instant back/forward.</div>
     </div>
-    <div class="opt" data-show="performanceMode=optimized"><div><b>Sofort-Links</b><p class="muted small">Braucht etwas mehr Datenvolumen. Abmelde-, Lösch- und Download-Links werden nie vorgeladen.</p></div>
+    <div class="opt" data-show="performanceMode=optimized"><div><b>Instant links</b><p class="muted small">Uses a bit more data. Logout, delete and download links are never preloaded.</p></div>
       <input type="checkbox" class="switch" data-key="instantLinks"></div>
-    <div class="opt"><div><b>RAM sparen</b><p class="muted small">Tabs, die du länger nicht angeschaut hast, werden schlafen gelegt. Tabs mit Ton bleiben wach.</p></div>
+    <div class="opt"><div><b>Save memory</b><p class="muted small">Tabs you haven't looked at in a while are put to sleep. Tabs playing sound stay awake.</p></div>
       <input type="checkbox" class="switch" data-key="ramSaver"></div>
-    <div class="opt" data-show="ramSaver=true"><div><b>Schlafen legen nach</b></div>
+    <div class="opt" data-show="ramSaver=true"><div><b>Put to sleep after</b></div>
       <select data-key="ramSaverMinutes" data-num>
-        <option value="5">5 Minuten</option><option value="10">10 Minuten</option><option value="15">15 Minuten</option>
-        <option value="30">30 Minuten</option><option value="60">1 Stunde</option><option value="180">3 Stunden</option></select></div>
-    <div class="opt" data-show="ramSaver=true"><div><b>Max. Prozesse</b><p class="muted small">Weniger Prozesse brauchen weniger RAM. Gilt nach Neustart.</p></div>
+        <option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option>
+        <option value="30">30 minutes</option><option value="60">1 hour</option><option value="180">3 hours</option></select></div>
+    <div class="opt" data-show="ramSaver=true"><div><b>Max. processes</b><p class="muted small">Fewer processes use less memory. Applies after a restart.</p></div>
       <select data-key="maxRendererProcesses" data-num>
-        <option value="0">Automatisch</option><option value="4">4</option><option value="8">8</option><option value="12">12</option><option value="20">20</option></select></div>
+        <option value="0">Automatic</option><option value="4">4</option><option value="8">8</option><option value="12">12</option><option value="20">20</option></select></div>
   </div>
-  <h2>Arbeitsspeicher</h2>
+  <h2>Memory</h2>
   <div class="group">
     <div class="opt"><div><b id="mem-total">–</b><p class="muted small" id="mem-sub"></p></div>
-      <div class="row"><button class="btn" id="mem-refresh">Aktualisieren</button><button class="btn" id="sleep-all">Inaktive Tabs schlafen legen</button></div></div>
+      <div class="row"><button class="btn" id="mem-refresh">Refresh</button><button class="btn" id="sleep-all">Put inactive tabs to sleep</button></div></div>
     <div id="mem-list"></div>
   </div>
 </section>
 
 <section id="downloads">
-  <h1>Downloads &amp; Medien</h1>
+  <h1>Downloads &amp; media</h1>
   <div class="group">
-    <div class="opt"><div><b>Turbo-Downloads</b><p class="muted small">Große Dateien werden in Teilen parallel geladen, wenn der Server das zulässt.</p></div>
+    <div class="opt"><div><b>Turbo downloads</b><p class="muted small">Large files are downloaded in parallel parts when the server allows it.</p></div>
       <input type="checkbox" class="switch" data-key="fastDownloads"></div>
-    <div class="opt" data-show="fastDownloads=true"><div><b>Gleichzeitige Verbindungen</b></div>
+    <div class="opt" data-show="fastDownloads=true"><div><b>Simultaneous connections</b></div>
       <div class="row"><input type="range" min="2" max="32" step="1" data-key="downloadConnections" data-num><span class="val" data-val="downloadConnections"></span></div></div>
-    <div class="opt"><div><b>Speicherort</b><p class="muted small" id="dl-folder-label"></p></div>
-      <div class="row"><button class="btn" id="pick-folder">Ändern</button><button class="btn" id="reset-folder">Standard</button></div></div>
-    <div class="opt"><div><b>Vor jedem Download fragen, wo gespeichert wird</b></div>
+    <div class="opt"><div><b>Location</b><p class="muted small" id="dl-folder-label"></p></div>
+      <div class="row"><button class="btn" id="pick-folder">Change</button><button class="btn" id="reset-folder">Default</button></div></div>
+    <div class="opt"><div><b>Ask where to save each file</b></div>
       <input type="checkbox" class="switch" data-key="askWhereToSave"></div>
   </div>
-  <h2>Videos &amp; Bilder von Webseiten</h2>
+  <h2>Videos &amp; images from websites</h2>
   <div class="group">
-    <div class="opt"><div><b>Videos &amp; Bilder automatisch suchen</b><p class="muted small">Aus spart Leistung: dann wird nur gesucht, solange das Medien-Fenster offen ist.</p></div>
+    <div class="opt"><div><b>Find videos &amp; images automatically</b><p class="muted small">Off saves performance: then Kernel only searches while the media panel is open.</p></div>
       <input type="checkbox" class="switch" data-key="mediaSniffer"></div>
-    <div class="opt" data-show="mediaSniffer=true"><div><b>Kleine Bilder ignorieren unter</b></div>
-      <select data-key="mediaMinImageKB" data-num><option value="0">alles zeigen</option><option value="5">5 KB</option><option value="20">20 KB</option><option value="50">50 KB</option><option value="100">100 KB</option></select></div>
+    <div class="opt" data-show="mediaSniffer=true"><div><b>Ignore small images under</b></div>
+      <select data-key="mediaMinImageKB" data-num><option value="0">show everything</option><option value="5">5 KB</option><option value="20">20 KB</option><option value="50">50 KB</option><option value="100">100 KB</option></select></div>
   </div>
-  <h2>yt-dlp (YouTube, X, TikTok, Instagram, Twitch, Streams …)</h2>
+  <h2>yt-dlp (YouTube, X, TikTok, Instagram, Twitch, streams …)</h2>
   <div class="group">
-    <div class="opt"><div><b>yt-dlp</b><p class="muted small" id="ytdlp-state">Wird geprüft …</p></div>
-      <div class="row"><button class="btn primary" id="ytdlp-install">Installieren</button><button class="btn" id="ytdlp-update" hidden>Aktualisieren</button></div></div>
+    <div class="opt"><div><b>yt-dlp</b><p class="muted small" id="ytdlp-state">Checking …</p></div>
+      <div class="row"><button class="btn primary" id="ytdlp-install">Install</button><button class="btn" id="ytdlp-update" hidden>Update</button></div></div>
     <div class="opt"><div><b>ffmpeg</b><p class="muted small" id="ffmpeg-state"></p></div></div>
-    <div class="opt"><div><b>Eigener Pfad zu yt-dlp</b><p class="muted small">Optional, falls du yt-dlp schon woanders hast.</p></div>
-      <div class="row"><input type="text" data-key="ytDlpPath" style="width:260px" placeholder="automatisch"><button class="btn" id="ytdlp-pick">…</button></div></div>
+    <div class="opt"><div><b>Custom yt-dlp path</b><p class="muted small">Optional, if you already have yt-dlp somewhere else.</p></div>
+      <div class="row"><input type="text" data-key="ytDlpPath" style="width:260px" placeholder="automatic"><button class="btn" id="ytdlp-pick">…</button></div></div>
   </div>
-  <p class="muted small">Hinweis: Lade nur Inhalte herunter, für die du die Rechte hast. Kopiergeschützte Streams (Netflix, Disney+, Spotify …) sind DRM-verschlüsselt und können nicht geladen werden.</p>
+  <p class="muted small">Note: only download content you have the rights to. Copy-protected streams (Netflix, Disney+, Spotify …) are DRM-encrypted and can't be downloaded.</p>
 </section>
 
 
 <section id="passwords">
-  <h1>Passwörter</h1>
-  <p class="muted">Verschlüsselt mit deinem Windows-Konto gespeichert.</p>
+  <h1>Passwords</h1>
+  <p class="muted">Stored encrypted with your Windows account.</p>
   <div class="group">
-    <div class="opt"><div><b>Anbieten, Passwörter zu speichern</b></div><input type="checkbox" class="switch" data-key="offerToSavePasswords"></div>
-    <div class="opt"><div><b>Automatisch ausfüllen</b><p class="muted small">Nur auf verschlüsselten (https) Seiten.</p></div><input type="checkbox" class="switch" data-key="autofillPasswords"></div>
+    <div class="opt"><div><b>Offer to save passwords</b></div><input type="checkbox" class="switch" data-key="offerToSavePasswords"></div>
+    <div class="opt"><div><b>Sign-in popup</b><p class="muted small">Offers your saved accounts on login pages. Only on secure (https) sites.</p></div><input type="checkbox" class="switch" data-key="autofillPasswords"></div>
   </div>
   <div class="toolbar">
-    <input type="search" id="pw-search" placeholder="Passwörter durchsuchen" class="grow">
-    <button class="btn primary" id="pw-add">Hinzufügen</button>
-    <button class="btn" id="pw-import">CSV importieren</button>
-    <button class="btn" id="pw-export">Exportieren</button>
+    <input type="search" id="pw-search" placeholder="Search passwords" class="grow">
+    <button class="btn primary" id="pw-add">Add</button>
+    <button class="btn" id="pw-import">Import CSV</button>
+    <button class="btn" id="pw-export">Export</button>
   </div>
   <div id="pw-count" class="muted small"></div>
   <div id="pw-list" class="group"></div>
-  <details class="never"><summary>Nie speichern für … (<span id="never-count">0</span>)</summary><div id="never-list"></div></details>
-  <p><button class="btn danger sm" id="pw-delete-all">Alle Passwörter löschen</button></p>
+  <details class="never"><summary>Never save for … (<span id="never-count">0</span>)</summary><div id="never-list"></div></details>
+  <p><button class="btn danger sm" id="pw-delete-all">Delete all passwords</button></p>
 </section>
 
 <section id="import">
-  <h1>Daten importieren</h1>
-  <p class="muted">Übernimmt Passwörter, Lesezeichen, Verlauf und Kacheln direkt aus Chrome, Brave, Edge, Opera, Vivaldi und Firefox. Nichts verlässt deinen PC.</p>
-  <div id="sources"><div class="group"><div class="pad muted">Suche Browser …</div></div></div>
+  <h1>Import data</h1>
+  <p class="muted">Brings over passwords, bookmarks, history and shortcuts directly from Chrome, Brave, Edge, Opera, Vivaldi and Firefox. Nothing leaves your PC.</p>
+  <div id="sources"><div class="group"><div class="pad muted">Looking for browsers …</div></div></div>
   <p id="imp-result" class="result"></p>
 
-  <h2>Aus Datei</h2>
+  <h2>From a file</h2>
   <div class="group">
-    <div class="opt"><div><b>Passwörter aus CSV</b><p class="muted small">Für Firefox, Bitwarden, 1Password, KeePass – oder Passwörter, die dein Browser zusätzlich gesperrt hat.</p></div>
-      <button class="btn" id="imp-pw">CSV-Datei wählen</button></div>
-    <details class="pad small muted"><summary>So exportierst du Passwörter als CSV</summary>
-      <p><b>Brave:</b> <code>brave://settings/passwords</code> → ⋮ → Passwörter exportieren<br>
-      <b>Chrome:</b> <code>chrome://password-manager/settings</code> → Passwörter exportieren<br>
-      <b>Edge:</b> <code>edge://wallet/passwords</code> → ⋯ → Passwörter exportieren<br>
-      <b>Opera:</b> <code>opera://settings/passwords</code> → ⋮ → Exportieren<br>
-      <b>Firefox:</b> <code>about:logins</code> → ⋯ → Zugangsdaten exportieren<br>
-      Danach die CSV-Datei löschen – sie ist unverschlüsselt.</p></details>
+    <div class="opt"><div><b>Passwords from CSV</b><p class="muted small">For Bitwarden, 1Password, KeePass – or passwords your browser additionally locked.</p></div>
+      <button class="btn" id="imp-pw">Choose CSV file</button></div>
+    <details class="pad small muted"><summary>How to export passwords as CSV</summary>
+      <p><b>Brave:</b> <code>brave://settings/passwords</code> → ⋮ → Export passwords<br>
+      <b>Chrome:</b> <code>chrome://password-manager/settings</code> → Export passwords<br>
+      <b>Edge:</b> <code>edge://wallet/passwords</code> → ⋯ → Export passwords<br>
+      <b>Opera:</b> <code>opera://settings/passwords</code> → ⋮ → Export<br>
+      <b>Firefox:</b> <code>about:logins</code> → ⋯ → Export passwords<br>
+      Delete the CSV file afterwards – it's unencrypted.</p></details>
     <p id="imp-pw-result" class="result pad"></p>
-    <div class="opt"><div><b>Lesezeichen aus HTML</b><p class="muted small">Export-Datei von Firefox, Safari oder jedem anderen Browser.</p></div>
-      <button class="btn" id="imp-html">HTML-Datei wählen</button></div>
+    <div class="opt"><div><b>Bookmarks from HTML</b><p class="muted small">Export file from Firefox, Safari or any other browser.</p></div>
+      <button class="btn" id="imp-html">Choose HTML file</button></div>
   </div>
   <p id="imp-bm-result" class="result"></p>
 </section>
 
 <section id="extensions">
-  <h1>Erweiterungen</h1>
-  <p class="muted">Erweiterungen aus dem Chrome Web Store. Öffne dort eine Erweiterung und klicke in Kernel auf „Hinzufügen“ – oder füge den Link hier ein.
-    Kernel versteht nicht alle Chrome-Funktionen: einfache Erweiterungen laufen, große teils nur eingeschränkt.</p>
-  <div class="group"><div class="opt"><input type="text" id="ext-url" placeholder="Link aus dem Chrome Web Store oder Erweiterungs-ID" style="flex:1">
-    <button class="btn primary" id="ext-add">Hinzufügen</button><button class="btn" id="ext-store">Web Store öffnen</button></div></div>
+  <h1>Extensions</h1>
+  <p class="muted">Extensions from the Chrome Web Store. Open an extension there and click “Add” in Kernel – or paste the link here.
+    Kernel doesn't support every Chrome feature: simple extensions work, big ones may only work partly.</p>
+  <div class="group"><div class="opt"><input type="text" id="ext-url" placeholder="Chrome Web Store link or extension ID" style="flex:1">
+    <button class="btn primary" id="ext-add">Add</button><button class="btn" id="ext-store">Open Web Store</button></div></div>
   <p id="ext-result" class="result"></p>
   <div class="group" id="ext-list"></div>
 </section>
 
 <section id="bookmarks">
-  <h1>Lesezeichen</h1>
-  <div class="toolbar"><input type="search" id="bm-search" placeholder="Lesezeichen durchsuchen" class="grow"></div>
+  <h1>Bookmarks</h1>
+  <div class="toolbar"><input type="search" id="bm-search" placeholder="Search bookmarks" class="grow"></div>
   <div id="bm-list" class="group"></div>
 </section>
 
 <section id="privacy">
-  <h1>Datenschutz</h1>
+  <h1>Privacy</h1>
   <div class="group">
-    <div class="opt"><div><b>Werbung und Tracker blockieren</b><p class="muted small">EasyList, EasyPrivacy und uBlock-Listen. Seiten laden dadurch meist deutlich schneller.</p></div>
+    <div class="opt"><div><b>Block ads and trackers</b><p class="muted small">EasyList, EasyPrivacy and uBlock lists. Pages usually load much faster this way.</p></div>
       <input type="checkbox" class="switch" data-key="adblock"></div>
-    <div class="opt" data-show="adblock=true"><div><b>Cookie-Banner ausblenden</b></div>
+    <div class="opt" data-show="adblock=true"><div><b>Hide cookie banners</b></div>
       <input type="checkbox" class="switch" data-key="hideCookieBanners"></div>
-    <div class="opt" data-show="adblock=true"><div><b>Filterlisten</b><p class="muted small">Werden wöchentlich automatisch erneuert.</p></div>
-      <button class="btn" id="adblock-update">Jetzt aktualisieren</button></div>
+    <div class="opt" data-show="adblock=true"><div><b>Filter lists</b><p class="muted small">Updated automatically every week.</p></div>
+      <button class="btn" id="adblock-update">Update now</button></div>
   </div>
-  <h3>Ausnahmen</h3>
-  <p class="muted small">Seiten, auf denen der Blocker aus ist. Hinzufügen geht über das Schild neben der Adressleiste.</p>
+  <h3>Exceptions</h3>
+  <p class="muted small">Sites where the blocker is off. Add them with the shield next to the address bar.</p>
   <div class="group" id="allow-list"></div>
-  <h2>Browserdaten löschen</h2>
+  <h2>Clear browsing data</h2>
   <div class="group">
-    <div class="opt"><div><b>Verlauf</b></div><button class="btn" data-clear="clear-history">Löschen</button></div>
-    <div class="opt"><div><b>Cache</b></div><button class="btn" data-clear="clear-cache">Löschen</button></div>
-    <div class="opt"><div><b>Cookies und Website-Daten</b><p class="muted small">Meldet dich auf den meisten Seiten ab.</p></div><button class="btn danger" data-clear="clear-cookies">Löschen</button></div>
+    <div class="opt"><div><b>History</b></div><button class="btn" data-clear="clear-history">Clear</button></div>
+    <div class="opt"><div><b>Cache</b></div><button class="btn" data-clear="clear-cache">Clear</button></div>
+    <div class="opt"><div><b>Cookies and site data</b><p class="muted small">Signs you out of most sites.</p></div><button class="btn danger" data-clear="clear-cookies">Clear</button></div>
   </div>
 </section>
 
 <section id="appearance">
-  <h1>Aussehen</h1>
+  <h1>Appearance</h1>
   <div class="group">
-    <div class="opt"><div><b>Design</b></div>
-      <div class="seg" data-key="theme"><button data-v="system">System</button><button data-v="light">Hell</button><button data-v="dark">Dunkel</button></div></div>
-    <div class="opt"><div><b>Akzentfarbe</b></div>
-      <div class="row" id="accents"><input type="color" data-key="accent" title="Eigene Farbe"></div></div>
-    <div class="opt"><div><b>Lesezeichenleiste</b></div><input type="checkbox" class="switch" data-key="showBookmarksBar"></div>
-    <div class="opt"><div><b>Startseiten-Knopf</b></div><input type="checkbox" class="switch" data-key="showHomeButton"></div>
+    <div class="opt"><div><b>Theme</b></div>
+      <div class="seg" data-key="theme"><button data-v="system">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+    <div class="opt"><div><b>Accent color</b></div>
+      <div class="row" id="accents"><input type="color" data-key="accent" title="Custom color"></div></div>
+    <div class="opt"><div><b>Bookmarks bar</b></div><input type="checkbox" class="switch" data-key="showBookmarksBar"></div>
+    <div class="opt"><div><b>Home button</b></div><input type="checkbox" class="switch" data-key="showHomeButton"></div>
   </div>
-  <h2>Symbolleiste</h2>
+  <h2>Toolbar</h2>
   <div class="group">
-    <div class="opt"><div><b>Medien laden</b><p class="muted small">Videos und Bilder der Seite herunterladen</p></div><input type="checkbox" class="switch" data-key="toolbar.media"></div>
-    <div class="opt"><div><b>Erweiterungen</b></div><input type="checkbox" class="switch" data-key="toolbar.extensions"></div>
-    <div class="opt"><div><b>Passwörter</b></div><input type="checkbox" class="switch" data-key="toolbar.passwords"></div>
+    <div class="opt"><div><b>Download media</b><p class="muted small">Download videos and images from the page</p></div><input type="checkbox" class="switch" data-key="toolbar.media"></div>
+    <div class="opt"><div><b>Extensions</b></div><input type="checkbox" class="switch" data-key="toolbar.extensions"></div>
+    <div class="opt"><div><b>Passwords</b></div><input type="checkbox" class="switch" data-key="toolbar.passwords"></div>
     <div class="opt"><div><b>Screenshot</b></div><input type="checkbox" class="switch" data-key="toolbar.screenshot"></div>
-    <div class="opt"><div><b>Link kopieren</b></div><input type="checkbox" class="switch" data-key="toolbar.copyLink"></div>
+    <div class="opt"><div><b>Copy link</b></div><input type="checkbox" class="switch" data-key="toolbar.copyLink"></div>
     <div class="opt"><div><b>Downloads</b></div><input type="checkbox" class="switch" data-key="toolbar.downloads"></div>
   </div>
-  <p><button class="btn" id="reset-all">Einstellungen zurücksetzen</button></p>
+  <p><button class="btn" id="reset-all">Reset settings</button></p>
 </section>
 
 <section id="about">
-  <h1>Über Kernel</h1>
+  <h1>About Kernel</h1>
   <div class="group"><div class="pad" id="about-info"></div>
-    <div class="opt"><div><b>Updates</b><p class="muted small" id="upd-state">Noch nicht gesucht.</p></div>
-      <div class="row"><button class="btn" id="upd-check">Nach Updates suchen</button><button class="btn primary" id="upd-install" hidden>Jetzt aktualisieren</button></div></div>
+    <div class="opt"><div><b>Updates</b><p class="muted small" id="upd-state">Not checked yet.</p></div>
+      <div class="row"><button class="btn" id="upd-check">Check for updates</button><button class="btn primary" id="upd-install" hidden>Update now</button></div></div>
   </div>
-  <h2>Tastenkürzel</h2>
+  <h2>Keyboard shortcuts</h2>
   <div class="group"><div class="pad keys">
-    <div><kbd>Strg</kbd>+<kbd>T</kbd> Neuer Tab</div><div><kbd>Strg</kbd>+<kbd>W</kbd> Tab schließen</div>
-    <div><kbd>Strg</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd> Tab wiederherstellen</div><div><kbd>Strg</kbd>+<kbd>Tab</kbd> Nächster Tab</div>
-    <div><kbd>Strg</kbd>+<kbd>L</kbd> Adressleiste</div><div><kbd>Strg</kbd>+<kbd>F</kbd> Auf Seite suchen</div>
-    <div><kbd>Strg</kbd>+<kbd>D</kbd> Lesezeichen</div><div><kbd>Strg</kbd>+<kbd>H</kbd> Verlauf</div>
-    <div><kbd>Strg</kbd>+<kbd>J</kbd> Downloads</div><div><kbd>Strg</kbd>+<kbd>⇧</kbd>+<kbd>M</kbd> Medien</div>
-    <div><kbd>Strg</kbd>+<kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd> Zoom</div><div><kbd>F11</kbd> Vollbild</div>
-    <div><kbd>Strg</kbd>+<kbd>⇧</kbd>+<kbd>N</kbd> Privater Tab</div><div><kbd>Strg</kbd>+<kbd>⇧</kbd>+<kbd>S</kbd> Screenshot</div><div><kbd>Alt</kbd>+<kbd>Enter</kbd> in Adressleiste: neuer Tab</div><div><kbd>F12</kbd> Entwicklertools</div>
+    <div><kbd>Ctrl</kbd>+<kbd>T</kbd> New tab</div><div><kbd>Ctrl</kbd>+<kbd>W</kbd> Close tab</div>
+    <div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>T</kbd> Reopen closed tab</div><div><kbd>Ctrl</kbd>+<kbd>Tab</kbd> Next tab</div>
+    <div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>A</kbd> Search tabs</div><div><kbd>Ctrl</kbd>+<kbd>L</kbd> Address bar</div>
+    <div><kbd>Ctrl</kbd>+<kbd>F</kbd> Find on page</div><div><kbd>Ctrl</kbd>+<kbd>D</kbd> Bookmark</div>
+    <div><kbd>Ctrl</kbd>+<kbd>H</kbd> History</div><div><kbd>Ctrl</kbd>+<kbd>J</kbd> Downloads</div>
+    <div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>M</kbd> Media</div><div><kbd>Ctrl</kbd>+<kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd> Zoom</div>
+    <div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>N</kbd> Private tab</div><div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>S</kbd> Screenshot</div>
+    <div><kbd>Alt</kbd>+<kbd>Enter</kbd> in address bar: new tab</div><div><kbd>F11</kbd> Full screen</div><div><kbd>F12</kbd> Developer tools</div>
   </div></div>
 </section>
 
 </main>
 
 <div id="modal" hidden><div class="dialog card">
-  <h2 id="m-title">Passwort</h2>
-  <label>Webseite<input type="url" id="m-origin" placeholder="https://beispiel.de"></label>
-  <label>Benutzername / E-Mail<input type="text" id="m-user"></label>
-  <label>Passwort<div class="row"><input type="password" id="m-pass" class="grow"><button class="btn sm" id="m-show" type="button">Zeigen</button><button class="btn sm" id="m-gen" type="button">Erzeugen</button></div></label>
-  <label>Notiz<textarea id="m-note" rows="2"></textarea></label>
-  <div class="row" style="justify-content:flex-end; margin-top:14px"><button class="btn" id="m-cancel">Abbrechen</button><button class="btn primary" id="m-ok">Speichern</button></div>
+  <h2 id="m-title">Password</h2>
+  <label>Website<input type="url" id="m-origin" placeholder="https://example.com"></label>
+  <label>Username / email<input type="text" id="m-user"></label>
+  <label>Password<div class="row"><input type="password" id="m-pass" class="grow"><button class="btn sm" id="m-show" type="button">Show</button><button class="btn sm" id="m-gen" type="button">Generate</button></div></label>
+  <label>Note<textarea id="m-note" rows="2"></textarea></label>
+  <div class="row" style="justify-content:flex-end; margin-top:14px"><button class="btn" id="m-cancel">Cancel</button><button class="btn primary" id="m-ok">Save</button></div>
 </div></div>
 
 <div id="toast" hidden></div>

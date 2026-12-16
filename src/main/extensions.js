@@ -1,6 +1,6 @@
-// Erweiterungen aus dem Chrome Web Store: herunterladen (CRX), entpacken, in die Sitzung laden.
-// Electron unterstützt nur einen Teil der Chrome-Erweiterungs-Schnittstellen – einfache Erweiterungen laufen,
-// große (z. B. Passwort-Manager) teils nur eingeschränkt.
+// Extensions from the Chrome Web Store: download (CRX), unpack, load into the session.
+// Electron supports only part of the Chrome extension APIs – simple extensions work,
+// big ones (e.g. password managers) only partly.
 const { app, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -15,7 +15,7 @@ const listFile = () => path.join(dir(), 'extensions.json');
 function readList() { try { return JSON.parse(fs.readFileSync(listFile(), 'utf8')); } catch { return []; } }
 function writeList(l) { fs.mkdirSync(dir(), { recursive: true }); fs.writeFileSync(listFile(), JSON.stringify(l, null, 1)); }
 
-// "https://chromewebstore.google.com/detail/name/<id>" oder nur die ID
+// "https://chromewebstore.google.com/detail/name/<id>" or just the ID
 function parseStoreId(input) {
   const s = String(input || '').trim();
   if (ID_RE.test(s)) return s;
@@ -23,11 +23,11 @@ function parseStoreId(input) {
   return m ? m[1] : null;
 }
 
-// Erweiterungs-ID aus öffentlichem Schlüssel (wie Chrome): SHA-256, erste 16 Bytes, Hex 0-f -> a-p
+// extension ID from the public key (like Chrome): SHA-256, first 16 bytes, hex 0-f -> a-p
 function idFromKey(pub) {
   return crypto.createHash('sha256').update(pub).digest('hex').slice(0, 32).replace(/[0-9a-f]/g, c => String.fromCharCode(97 + parseInt(c, 16)));
 }
-// minimaler Protobuf-Leser für den CRX3-Kopf: Feld 2/3 = Schlüsselnachweise, darin Feld 1 = öffentlicher Schlüssel
+// minimal protobuf reader for the CRX3 header: field 2/3 = key proofs, inside field 1 = public key
 function crx3Keys(header) {
   const keys = [];
   const read = (buf, cb) => {
@@ -46,7 +46,7 @@ function crx3Keys(header) {
   return keys;
 }
 function unpackCrx(buf, storeId) {
-  if (buf.subarray(0, 4).toString() !== 'Cr24') throw new Error('Keine gültige Erweiterungsdatei');
+  if (buf.subarray(0, 4).toString() !== 'Cr24') throw new Error('Not a valid extension file');
   const version = buf.readUInt32LE(4);
   let zip, key = null;
   if (version === 3) {
@@ -58,13 +58,13 @@ function unpackCrx(buf, storeId) {
     const pl = buf.readUInt32LE(8), sl = buf.readUInt32LE(12);
     key = buf.subarray(16, 16 + pl);
     zip = buf.subarray(16 + pl + sl);
-  } else throw new Error('Unbekanntes Erweiterungsformat');
+  } else throw new Error('Unknown extension format');
   return { zip, key };
 }
 function unzip(zipFile, dest) {
   return new Promise((res, rej) => {
     const ps = `Expand-Archive -LiteralPath '${zipFile.replace(/'/g, "''")}' -DestinationPath '${dest.replace(/'/g, "''")}' -Force`;
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 60000 }, (err) => err ? rej(new Error('Entpacken fehlgeschlagen')) : res());
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 60000 }, (err) => err ? rej(new Error('Unpacking failed')) : res());
   });
 }
 
@@ -77,25 +77,25 @@ async function load(entry) {
 
 async function install(input) {
   const storeId = parseStoreId(input);
-  if (!storeId) throw new Error('Bitte einen Link aus dem Chrome Web Store oder eine Erweiterungs-ID eingeben');
+  if (!storeId) throw new Error('Please enter a Chrome Web Store link or an extension ID');
   const url = `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=${process.versions.chrome}&acceptformat=crx2,crx3&x=id%3D${storeId}%26installsource%3Dondemand%26uc`;
-  // Node-eigener Download (die Chromium-Sitzung bricht bei Googles CRX-Servern teils ab)
+  // Node's own download (the Chromium session sometimes drops the connection to Google's CRX servers)
   const res = await globalThis.fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(90000) });
-  if (!res.ok) throw new Error('Download fehlgeschlagen (' + res.status + ')');
+  if (!res.ok) throw new Error('Download failed (' + res.status + ')');
   const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length < 100) throw new Error('Erweiterung nicht gefunden');
+  if (buf.length < 100) throw new Error('Extension not found');
   const { zip, key } = unpackCrx(buf, storeId);
   const target = path.join(dir(), storeId);
   const tmpZip = path.join(os.tmpdir(), `kernel-ext-${storeId}-${Date.now()}.zip`);
   fs.writeFileSync(tmpZip, zip);
-  // alte Version entfernen
+  // remove old version
   const list = readList();
   const old = list.find(e => e.storeId === storeId);
   if (old?.id) { try { session.defaultSession.extensions.removeExtension(old.id); } catch {} }
   fs.rmSync(target, { recursive: true, force: true });
   fs.mkdirSync(target, { recursive: true });
   try { await unzip(tmpZip, target); } finally { try { fs.unlinkSync(tmpZip); } catch {} }
-  // Ordner mit "_" (außer _locales) sind in entpackten Erweiterungen verboten
+  // folders starting with "_" (except _locales) are not allowed in unpacked extensions
   for (const f of fs.readdirSync(target)) if (f.startsWith('_') && f !== '_locales') fs.rmSync(path.join(target, f), { recursive: true, force: true });
   const mf = path.join(target, 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(mf, 'utf8').replace(/^﻿/, ''));

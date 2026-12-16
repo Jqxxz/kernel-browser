@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
@@ -10,34 +10,34 @@
 <div id="chrome">
   <div id="tabbar">
     <div id="tabs" role="tablist"></div>
-    <button id="newtab" class="icon-btn" title="Neuer Tab (Strg+T)" data-icon="plus"></button>
+    <button id="newtab" class="icon-btn" title="New tab (Ctrl+T)" data-icon="plus"></button>
     <div class="drag-space"></div>
   </div>
 
   <div id="toolbar">
-    <button id="back" class="icon-btn" title="Zurück (Alt+←)" data-icon="back"></button>
-    <button id="forward" class="icon-btn" title="Vorwärts (Alt+→)" data-icon="forward"></button>
-    <button id="reload" class="icon-btn" title="Neu laden (F5)" data-icon="reload"></button>
-    <button id="home" class="icon-btn" title="Startseite" data-icon="home"></button>
+    <button id="back" class="icon-btn" title="Back (Alt+←)" data-icon="back"></button>
+    <button id="forward" class="icon-btn" title="Forward (Alt+→)" data-icon="forward"></button>
+    <button id="reload" class="icon-btn" title="Reload (F5)" data-icon="reload"></button>
+    <button id="home" class="icon-btn" title="Home" data-icon="home"></button>
     <div id="omnibox">
-      <span id="private-badge" hidden>Privat</span>
-      <button id="engine-btn" title="Suchmaschine wählen"><img alt=""></button>
+      <span id="private-badge" hidden>Private</span>
+      <button id="engine-btn" title="Choose search engine"><img alt=""></button>
       <span id="security" data-icon="lock" title=""></span>
-      <input id="address" type="text" spellcheck="false" autocomplete="off" placeholder="Suchen oder Adresse eingeben">
-      <span id="zoom-badge" class="badge-btn" title="Zoom zurücksetzen"></span>
-      <button id="star" class="icon-btn small" title="Lesezeichen (Strg+D)" data-icon="star"></button>
+      <input id="address" type="text" spellcheck="false" autocomplete="off" placeholder="Search or enter address">
+      <span id="zoom-badge" class="badge-btn" title="Reset zoom"></span>
+      <button id="star" class="icon-btn small" title="Bookmark (Ctrl+D)" data-icon="star"></button>
       <span class="sep"></span>
-      <button id="shield-btn" class="icon-btn small" title="Werbeblocker" data-icon="shield"><span class="count" hidden></span></button>
+      <button id="shield-btn" class="icon-btn small" title="Ad blocker" data-icon="shield"><span class="count" hidden></span></button>
     </div>
     <div id="tools">
-      <button id="media-btn" class="icon-btn" title="Videos &amp; Bilder dieser Seite laden (Strg+Umschalt+M)" data-icon="media"><span class="count" hidden></span></button>
-      <button id="ext-btn" class="icon-btn" title="Erweiterungen" data-icon="puzzle"></button>
-      <button id="pw-btn" class="icon-btn" title="Passwörter" data-icon="key"></button>
-      <button id="shot-btn" class="icon-btn" title="Screenshot (Strg+Umschalt+S)" data-icon="camera"></button>
-      <button id="link-btn" class="icon-btn" title="Link kopieren" data-icon="link"></button>
-      <button id="dl-btn" class="icon-btn" title="Downloads (Strg+J)" data-icon="download"><svg class="ring" viewBox="0 0 36 36" hidden><circle cx="18" cy="18" r="16"/></svg></button>
+      <button id="media-btn" class="icon-btn" title="Download videos &amp; images from this page (Ctrl+Shift+M)" data-icon="media"><span class="count" hidden></span></button>
+      <button id="ext-btn" class="icon-btn" title="Extensions" data-icon="puzzle"></button>
+      <button id="pw-btn" class="icon-btn" title="Passwords" data-icon="key"></button>
+      <button id="shot-btn" class="icon-btn" title="Screenshot (Ctrl+Shift+S)" data-icon="camera"></button>
+      <button id="link-btn" class="icon-btn" title="Copy link" data-icon="link"></button>
+      <button id="dl-btn" class="icon-btn" title="Downloads (Ctrl+J)" data-icon="download"><svg class="ring" viewBox="0 0 36 36" hidden><circle cx="18" cy="18" r="16"/></svg></button>
       <span class="sep"></span>
-      <button id="menu-btn" class="icon-btn" title="Menü" data-icon="menu"></button>
+      <button id="menu-btn" class="icon-btn" title="Menu" data-icon="menu"></button>
     </div>
   </div>
 
@@ -47,65 +47,65 @@
     <span id="notice-text"></span>
     <button id="notice-action" class="btn" hidden></button>
     <span class="grow"></span>
-    <button id="notice-close" class="icon-btn small" data-icon="x" title="Schließen"></button>
+    <button id="notice-close" class="icon-btn small" data-icon="x" title="Close"></button>
   </div>
 
   <div id="infobar" hidden>
     <span data-icon="key"></span>
     <span id="info-text"></span>
     <span class="grow"></span>
-    <button id="pw-save" class="btn primary">Speichern</button>
-    <button id="pw-never" class="btn">Nie für diese Seite</button>
-    <button id="pw-dismiss" class="icon-btn small" data-icon="x" title="Schließen"></button>
+    <button id="pw-save" class="btn primary">Save</button>
+    <button id="pw-never" class="btn">Never for this site</button>
+    <button id="pw-dismiss" class="icon-btn small" data-icon="x" title="Close"></button>
   </div>
 
   <div id="findbar" hidden>
-    <input id="find-input" type="text" placeholder="Auf Seite suchen" spellcheck="false">
+    <input id="find-input" type="text" placeholder="Find on page" spellcheck="false">
     <span id="find-count"></span>
-    <button id="find-prev" class="icon-btn small" data-icon="up" title="Vorheriger (Umschalt+Enter)"></button>
-    <button id="find-next" class="icon-btn small" data-icon="down" title="Nächster (Enter)"></button>
-    <button id="find-close" class="icon-btn small" data-icon="x" title="Schließen (Esc)"></button>
+    <button id="find-prev" class="icon-btn small" data-icon="up" title="Previous (Shift+Enter)"></button>
+    <button id="find-next" class="icon-btn small" data-icon="down" title="Next (Enter)"></button>
+    <button id="find-close" class="icon-btn small" data-icon="x" title="Close (Esc)"></button>
   </div>
 
-  <div id="bookmarksbar" hidden><button id="bm-all" class="icon-btn small" data-icon="grid" title="Alle Lesezeichen"></button><span class="vsep"></span><div id="bm-items"></div></div>
+  <div id="bookmarksbar" hidden><button id="bm-all" class="icon-btn small" data-icon="grid" title="All bookmarks"></button><span class="vsep"></span><div id="bm-items"></div></div>
 </div>
 
 <aside id="panel" hidden>
   <header>
     <h2 id="panel-title"></h2>
     <span class="grow"></span>
-    <button id="panel-close" class="icon-btn small" data-icon="x" title="Schließen"></button>
+    <button id="panel-close" class="icon-btn small" data-icon="x" title="Close"></button>
   </header>
   <section id="panel-downloads" hidden>
     <div class="panel-actions">
-      <button class="btn" id="dl-folder">Ordner öffnen</button>
-      <button class="btn" id="dl-clear">Fertige entfernen</button>
+      <button class="btn" id="dl-folder">Open folder</button>
+      <button class="btn" id="dl-clear">Clear finished</button>
     </div>
     <div id="dl-list" class="list"></div>
-    <p class="empty" id="dl-empty">Noch keine Downloads.</p>
+    <p class="empty" id="dl-empty">No downloads yet.</p>
   </section>
   <section id="panel-media" hidden>
     <label class="sniff">
-      <span><b>Automatisch suchen</b><span class="muted small" id="sniff-state"></span></span>
+      <span><b>Find automatically</b><span class="muted small" id="sniff-state"></span></span>
       <input type="checkbox" class="switch" id="sniff-toggle">
     </label>
     <div id="ytdlp-box" class="card">
-      <div class="card-title">Video dieser Seite</div>
-      <p class="muted small">Für YouTube, X, TikTok, Instagram, Twitch, Streams (m3u8) und über 1000 weitere Seiten.</p>
+      <div class="card-title">Video on this page</div>
+      <p class="muted small">For YouTube, X, TikTok, Instagram, Twitch, streams (m3u8) and over 1000 other sites.</p>
       <div class="row">
-        <button class="btn primary" id="yt-video">Video laden</button>
-        <button class="btn" id="yt-audio">Nur Audio</button>
+        <button class="btn primary" id="yt-video">Download video</button>
+        <button class="btn" id="yt-audio">Audio only</button>
       </div>
       <p class="muted small" id="yt-status"></p>
     </div>
     <div class="seg" id="media-filter">
-      <button data-f="all" class="on">Alle</button><button data-f="video">Videos</button><button data-f="image">Bilder</button><button data-f="audio">Audio</button>
+      <button data-f="all" class="on">All</button><button data-f="video">Videos</button><button data-f="image">Images</button><button data-f="audio">Audio</button>
     </div>
     <div class="panel-actions">
-      <button class="btn" id="media-all">Alle Bilder laden</button>
+      <button class="btn" id="media-all">Download all images</button>
     </div>
     <div id="media-list" class="list"></div>
-    <p class="empty" id="media-empty">Keine Medien gefunden. Spiele ein Video kurz ab, dann erscheint es hier.</p>
+    <p class="empty" id="media-empty">No media found. Play a video briefly and it will show up here.</p>
   </section>
 </aside>
 

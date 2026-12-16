@@ -1,4 +1,4 @@
-// Schlichte Strich-Icons (24er Raster). Ersetzt jedes [data-icon] durch ein SVG.
+// Simple line icons (24px grid). Replaces every [data-icon] with an SVG.
 const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M19 12H5M11 18l-6-6 6-6"/>',

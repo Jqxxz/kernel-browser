@@ -1,4 +1,4 @@
-// Kernel – Browser-Oberfläche
+// Kernel – browser UI
 const $ = (s) => document.querySelector(s);
 const api = window.kern;
 let settings = {};
@@ -10,12 +10,12 @@ let mediaFilter = 'all';
 let addressDirty = false;
 const addr = document.getElementById('address');
 
-// ---------------- Hilfen ----------------
+// ---------------- Helpers ----------------
 function fmtBytes(n) {
   if (!n) return '0 B';
   const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return n.toLocaleString('de-DE', { maximumFractionDigits: n < 10 && i > 0 ? 1 : 0 }) + ' ' + u[i];
+  return n.toLocaleString('en-US', { maximumFractionDigits: n < 10 && i > 0 ? 1 : 0 }) + ' ' + u[i];
 }
 function fmtTime(s) {
   if (!isFinite(s) || s <= 0) return '';
@@ -32,7 +32,7 @@ function prettyUrl(u) {
   return u;
 }
 
-// ---------------- Theme / Aussehen ----------------
+// ---------------- Theme / appearance ----------------
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 function applySettings(s) {
   settings = s;
@@ -55,13 +55,13 @@ function applySettings(s) {
 }
 darkMq.addEventListener('change', () => applySettings(settings));
 
-// Suchmaschinen-Symbol in der Adressleiste
+// search engine icon in the address bar
 let engine = null;
 function setEngine(e) {
   engine = e;
   $('#engine-btn img').src = e.icon;
-  $('#engine-btn').title = 'Suche mit ' + e.name + ' – klicken zum Wechseln';
-  addr.placeholder = 'Mit ' + e.name + ' suchen oder Adresse eingeben';
+  $('#engine-btn').title = 'Searching with ' + e.name + ' – click to change';
+  addr.placeholder = 'Search with ' + e.name + ' or enter address';
 }
 function updateSearching() {
   const a = state.active;
@@ -71,7 +71,7 @@ function updateSearching() {
 $('#engine-btn').addEventListener('mousedown', (e) => e.preventDefault());
 $('#engine-btn').onclick = () => api.call('engine-menu');
 
-// ---------------- Layout an den Hauptprozess melden ----------------
+// ---------------- Report layout to the main process ----------------
 function reportLayout() {
   const top = Math.round($('#chrome').getBoundingClientRect().height);
   $('#panel').style.top = top + 'px';
@@ -92,7 +92,7 @@ function renderTabs() {
     if (!el) {
       el = document.createElement('div');
       el.className = 'tab'; el.dataset.id = t.id; el.draggable = true; el.setAttribute('role', 'tab');
-      el.innerHTML = '<span class="fav"></span><span class="title"></span><span class="snd icon-btn small" hidden></span><button class="close icon-btn small" data-icon="x" title="Tab schließen (Strg+W)"></button>';
+      el.innerHTML = '<span class="fav"></span><span class="title"></span><span class="snd icon-btn small" hidden></span><button class="close icon-btn small" data-icon="x" title="Close tab (Ctrl+W)"></button>';
       el.addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest('.close, .snd')) api.call('activate', t.id); });
       el.addEventListener('auxclick', (e) => { if (e.button === 1 && !el.classList.contains('pinned')) api.call('close', t.id); });
       el.addEventListener('contextmenu', (e) => { e.preventDefault(); api.call('tab-menu', t.id); });
@@ -112,8 +112,8 @@ function renderTabs() {
     el.classList.toggle('sleeping', t.sleeping);
     el.classList.toggle('private', !!t.private);
     el.classList.toggle('pinned', !!t.pinned);
-    el.title = t.title + (t.sleeping ? '\n(schläft – spart Arbeitsspeicher)' : '');
-    const title = t.url.startsWith('kernel://newtab') ? (t.private ? 'Privater Tab' : 'Neuer Tab') : (t.title || t.url);
+    el.title = t.title + (t.sleeping ? '\n(asleep – saving memory)' : '');
+    const title = t.url.startsWith('kernel://newtab') ? (t.private ? 'Private tab' : 'New tab') : (t.title || t.url);
     el.querySelector('.title').textContent = title;
     const fav = el.querySelector('.fav');
     const favKey = t.loading ? 'loading' : t.private && t.url.startsWith('kernel://') ? 'mask' : (t.favicon || (t.url.startsWith('kernel://') ? 'kern' : 'globe'));
@@ -127,7 +127,7 @@ function renderTabs() {
     const snd = el.querySelector('.snd');
     snd.hidden = !(t.audible || t.muted);
     snd.dataset.icon = t.muted ? 'mute' : 'volume';
-    snd.title = t.muted ? 'Ton einschalten' : 'Ton ausschalten';
+    snd.title = t.muted ? 'Unmute' : 'Mute';
   });
   applyIcons(wrap);
   fitTabs();
@@ -148,7 +148,7 @@ function renderToolbar() {
   $('#forward').disabled = !a.canForward;
   const reload = $('#reload');
   reload.dataset.icon = a.loading ? 'stop' : 'reload';
-  reload.title = a.loading ? 'Laden abbrechen (Esc)' : 'Neu laden (F5)';
+  reload.title = a.loading ? 'Stop loading (Esc)' : 'Reload (F5)';
   applyIcons($('#toolbar'));
   if (!addressDirty || document.activeElement !== $('#address')) {
     $('#address').value = prettyUrl(a.url);
@@ -158,7 +158,7 @@ function renderToolbar() {
   const internal = a.url.startsWith('kernel://');
   sec.dataset.icon = internal ? 'info' : a.secure ? 'lock' : 'unlock';
   sec.classList.toggle('insecure', !a.secure && !internal);
-  sec.title = internal ? 'Interne Seite' : a.secure ? 'Verbindung ist verschlüsselt' : 'Verbindung ist NICHT verschlüsselt';
+  sec.title = internal ? 'Internal page' : a.secure ? 'Connection is secure' : 'Connection is NOT secure';
   applyIcons($('#omnibox'));
   $('#private-badge').hidden = !a.private;
   document.body.classList.toggle('is-private', !!a.private);
@@ -171,7 +171,7 @@ function renderToolbar() {
   updateSearching();
   sh.dataset.icon = a.shield === 'on' ? 'shield' : 'shieldOff';
   sh.classList.toggle('dim', a.shield !== 'on');
-  sh.title = a.shield === 'disabled' ? 'Werbeblocker ist aus' : a.shield === 'off' ? 'Werbeblocker auf dieser Seite aus' : `Werbeblocker: ${a.blocked} blockiert`;
+  sh.title = a.shield === 'disabled' ? 'Ad blocker is off' : a.shield === 'off' ? 'Ad blocker off on this site' : `Ad blocker: ${a.blocked} blocked`;
   const bc = sh.querySelector('.count');
   bc.hidden = a.shield !== 'on' || !a.blocked; bc.textContent = a.blocked > 99 ? '99+' : a.blocked;
   applyIcons($('#toolbar'));
@@ -180,10 +180,10 @@ function renderToolbar() {
   $('#zoom-badge').textContent = a.zoom !== 100 ? a.zoom + ' %' : '';
   const c = $('#media-btn .count');
   c.hidden = !a.mediaCount; c.textContent = a.mediaCount > 99 ? '99+' : a.mediaCount;
-  // Passwort-Infobar
+  // password infobar
   const p = a.passwordPrompt;
   $('#infobar').hidden = !p;
-  if (p) $('#info-text').textContent = (p.update ? 'Passwort aktualisieren für ' : 'Passwort speichern für ') + p.host + (p.username ? ' (' + p.username + ')' : '') + '?';
+  if (p) $('#info-text').textContent = (p.update ? 'Update password for ' : 'Save password for ') + p.host + (p.username ? ' (' + p.username + ')' : '') + '?';
   if (panel === 'media') renderMedia();
 }
 
@@ -200,7 +200,7 @@ $('#media-btn').onclick = () => togglePanel('media');
 $('#shield-btn').onclick = () => api.call('shield-menu');
 $('#newtab').addEventListener('contextmenu', (e) => { e.preventDefault(); api.call('new-private'); });
 
-// Kurze Hinweise (Screenshot gespeichert usw.)
+// short notices (screenshot saved etc.)
 let noticeT = null;
 function notice({ text, action, path, cmd, arg, ms }) {
   $('#notice-text').textContent = text;
@@ -219,12 +219,12 @@ $('#shot-btn').onclick = () => api.call('screenshot');
 $('#link-btn').onclick = () => api.call('copy-link');
 $('#bm-all').onclick = () => api.call('open-settings', 'bookmarks');
 
-// Adressleiste mit Inline-Vervollständigung aus Verlauf + Lesezeichen
+// address bar with inline completion from history + bookmarks
 let suggestSeq = 0;
 let addrBlurAt = 0;
 addr.addEventListener('focus', () => {
   updateSearching();
-  if (addressDirty && Date.now() - addrBlurAt < 500) return; // Fokus kam nur kurz zurück (Vorschlagsfenster) -> nichts markieren
+  if (addressDirty && Date.now() - addrBlurAt < 500) return; // focus only came back briefly (suggestion window) -> don't select
   setTimeout(() => addr.select(), 0);
 });
 let lastTyped = '';
@@ -269,12 +269,12 @@ addr.addEventListener('blur', () => {
   setTimeout(() => { if (document.activeElement !== addr) api.call('suggest-hide'); }, 180);
   updateSearching(); if (!addr.value.trim()) { addressDirty = false; addr.value = prettyUrl(state.active?.url); } });
 
-// ---------------- Passwort-Infobar ----------------
+// ---------------- Password infobar ----------------
 $('#pw-save').onclick = () => api.call('pw-save', state.activeId);
 $('#pw-never').onclick = () => api.call('pw-never', state.activeId);
 $('#pw-dismiss').onclick = () => api.call('pw-dismiss', state.activeId);
 
-// ---------------- Suchen auf Seite ----------------
+// ---------------- Find on page ----------------
 const findInput = $('#find-input');
 function openFind() { $('#findbar').hidden = false; findInput.focus(); findInput.select(); if (findInput.value) api.call('find', findInput.value); }
 function closeFind() { $('#findbar').hidden = true; $('#find-count').textContent = ''; api.call('find-stop'); api.call('focus-page'); }
@@ -287,7 +287,7 @@ $('#find-next').onclick = () => findInput.value && api.call('find', findInput.va
 $('#find-prev').onclick = () => findInput.value && api.call('find', findInput.value, false, true);
 $('#find-close').onclick = closeFind;
 
-// ---------------- Lesezeichenleiste ----------------
+// ---------------- Bookmarks bar ----------------
 function renderBookmarks() {
   const bar = $('#bookmarksbar');
   bar.hidden = !settings.showBookmarksBar || !bookmarks.length;
@@ -300,7 +300,7 @@ function renderBookmarks() {
     const el = document.createElement('button');
     el.className = 'bm'; el.innerHTML = icon('folder') + `<span>${esc(f)}</span>`;
     el.onclick = () => api.call('open-settings', 'bookmarks');
-    el.title = f + ' – in den Einstellungen öffnen';
+    el.title = f + ' – open in settings';
     items.appendChild(el);
   }
   for (const b of root) {
@@ -314,14 +314,14 @@ function renderBookmarks() {
   }
 }
 
-// ---------------- Seitenpanel ----------------
+// ---------------- Side panel ----------------
 function togglePanel(name) {
   if (name === 'downloads-open') { if (panel !== 'downloads') name = 'downloads'; else return; }
   panel = panel === name ? null : name;
   $('#panel').hidden = !panel;
   $('#panel-downloads').hidden = panel !== 'downloads';
   $('#panel-media').hidden = panel !== 'media';
-  $('#panel-title').textContent = panel === 'downloads' ? 'Downloads' : 'Medien dieser Seite';
+  $('#panel-title').textContent = panel === 'downloads' ? 'Downloads' : 'Media on this page';
   $('#dl-btn').classList.toggle('active-panel', panel === 'downloads');
   $('#media-btn').classList.toggle('active-panel', panel === 'media');
   if (panel === 'downloads') loadDownloads();
@@ -351,19 +351,19 @@ function renderDownloads() {
     let meta = '';
     const err = d.state === 'failed' || d.state === 'interrupted';
     if (d.state === 'progressing') {
-      meta = `${fmtBytes(d.received)}${d.total ? ' von ' + fmtBytes(d.total) : ''} · ${fmtBytes(d.speed)}/s`;
-      if (d.total && d.speed) meta += ' · noch ' + fmtTime((d.total - d.received) / d.speed);
-      if (d.connections > 1) meta += ` · ${d.connections} Verbindungen`;
+      meta = `${fmtBytes(d.received)}${d.total ? ' of ' + fmtBytes(d.total) : ''} · ${fmtBytes(d.speed)}/s`;
+      if (d.total && d.speed) meta += ' · ' + fmtTime((d.total - d.received) / d.speed) + ' left';
+      if (d.connections > 1) meta += ` · ${d.connections} connections`;
       if (d.engine === 'yt-dlp') meta += ' · yt-dlp';
-    } else if (d.state === 'paused') meta = `Pausiert · ${fmtBytes(d.received)}${d.total ? ' von ' + fmtBytes(d.total) : ''}`;
-    else if (d.state === 'completed') meta = `${fmtBytes(d.total || d.received)} · Fertig`;
-    else if (d.state === 'cancelled') meta = 'Abgebrochen';
-    else meta = 'Fehlgeschlagen' + (d.error ? ': ' + d.error : '');
+    } else if (d.state === 'paused') meta = `Paused · ${fmtBytes(d.received)}${d.total ? ' of ' + fmtBytes(d.total) : ''}`;
+    else if (d.state === 'completed') meta = `${fmtBytes(d.total || d.received)} · Done`;
+    else if (d.state === 'cancelled') meta = 'Cancelled';
+    else meta = 'Failed' + (d.error ? ': ' + d.error : '');
     const acts = [];
-    if (d.state === 'progressing' && d.engine !== 'yt-dlp') acts.push(['pause', 'Pausieren']);
-    if (d.state === 'paused' || (d.state === 'failed' && d.engine === 'kern' && d.connections > 1)) acts.push(['resume', 'Fortsetzen']);
-    if (d.state === 'progressing' || d.state === 'paused') acts.push(['cancel', 'Abbrechen']);
-    if (d.state === 'completed') acts.push(['open', 'Öffnen'], ['show', 'Im Ordner zeigen']);
+    if (d.state === 'progressing' && d.engine !== 'yt-dlp') acts.push(['pause', 'Pause']);
+    if (d.state === 'paused' || (d.state === 'failed' && d.engine === 'kern' && d.connections > 1)) acts.push(['resume', 'Resume']);
+    if (d.state === 'progressing' || d.state === 'paused') acts.push(['cancel', 'Cancel']);
+    if (d.state === 'completed') acts.push(['open', 'Open'], ['show', 'Show in folder']);
     el.className = 'dl' + (d.state === 'completed' ? ' done' : '');
     el.innerHTML = `<div class="name" title="${esc(d.savePath || d.url)}">${esc(d.filename)}</div>
       <div class="meta${err ? ' err' : ''}">${esc(meta)}</div>
@@ -386,7 +386,7 @@ function updateDlRing() {
 $('#dl-folder').onclick = () => api.call('dl-folder');
 $('#dl-clear').onclick = async () => { await api.call('dl-clear'); loadDownloads(); };
 
-// Medien
+// Media
 let mediaSeq = 0;
 async function renderMedia() {
   const seq = ++mediaSeq;
@@ -403,11 +403,11 @@ async function renderMedia() {
   for (const m of filtered.slice(0, 300)) {
     const el = document.createElement('div');
     el.className = 'media';
-    const label = { video: 'Video', image: 'Bild', audio: 'Audio', stream: 'Stream (m3u8)' }[m.type];
+    const label = { video: 'Video', image: 'Image', audio: 'Audio', stream: 'Stream (m3u8)' }[m.type];
     const dims = m.w && m.h ? ` · ${m.w}×${m.h}` : '';
     el.innerHTML = `<div class="thumb">${m.type === 'image' ? '' : icon(m.type)}</div>
       <div class="info"><div class="name" title="${esc(m.url)}">${esc(m.name)}</div><div class="meta">${label}${m.size ? ' · ' + fmtBytes(m.size) : ''}${dims}</div></div>
-      <button class="icon-btn small" title="Herunterladen" data-icon="download"></button>`;
+      <button class="icon-btn small" title="Download" data-icon="download"></button>`;
     if (m.type === 'image') el.querySelector('.thumb').style.backgroundImage = `url("${m.url.replace(/"/g, '%22')}")`;
     else if (m.poster) el.querySelector('.thumb').style.backgroundImage = `url("${m.poster.replace(/"/g, '%22')}")`;
     el.querySelector('button').onclick = () => api.call('media-download', m.url);
@@ -424,14 +424,14 @@ $('#media-filter').addEventListener('click', (e) => {
 function renderSniff() {
   const on = !!settings.mediaSniffer;
   $('#sniff-toggle').checked = on;
-  $('#sniff-state').textContent = on ? 'Sucht auf jeder Seite nach Videos und Bildern.' : 'Aus – spart Leistung. Gesucht wird nur, solange dieses Fenster offen ist.';
+  $('#sniff-state').textContent = on ? 'Looks for videos and images on every page.' : 'Off – saves performance. Searching only happens while this panel is open.';
 }
 $('#sniff-toggle').onchange = (e) => { api.call('media-auto', e.target.checked); settings.mediaSniffer = e.target.checked; renderSniff(); };
 $('#media-all').onclick = () => api.call('media-download-all', 'image');
 $('#yt-video').onclick = () => api.call('ytdlp', false);
 $('#yt-audio').onclick = () => api.call('ytdlp', true);
 
-// ---------------- Ereignisse vom Hauptprozess ----------------
+// ---------------- Events from the main process ----------------
 api.on('tabs', (s) => { state = s; renderTabs(); renderToolbar(); });
 api.on('settings', applySettings);
 api.on('bookmarks', (b) => { bookmarks = b; renderBookmarks(); });
@@ -440,7 +440,7 @@ api.on('downloads-reset', loadDownloads);
 api.on('toggle-panel', togglePanel);
 api.on('focus-address', () => { addr.focus(); addr.select(); });
 api.on('find-open', openFind);
-api.on('find-result', (r) => { $('#find-count').textContent = r.total ? `${r.active} von ${r.total}` : 'Keine Treffer'; });
+api.on('find-result', (r) => { $('#find-count').textContent = r.total ? `${r.active} of ${r.total}` : 'No matches'; });
 api.on('fullscreen', (on) => { document.documentElement.dataset.fs = on ? 'html' : ''; if (!on) reportLayout(); });
 api.on('window-fullscreen', (on) => { document.documentElement.dataset.fs = on ? '1' : ''; });
 api.on('toast', notice);

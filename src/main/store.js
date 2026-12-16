@@ -1,5 +1,5 @@
-// Einfache, robuste JSON-Speicherung im userData-Ordner.
-// Passwörter werden mit safeStorage (Windows DPAPI) verschlüsselt – wie bei Chrome/Brave.
+// Simple, robust JSON storage in the userData folder.
+// Passwords are encrypted with safeStorage (Windows DPAPI) – like Chrome/Brave.
 const { app, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -7,27 +7,27 @@ const crypto = require('crypto');
 
 const DEFAULT_SETTINGS = {
   v2: true,
-  // Start & Suche
-  startup: 'restore',                // 'restore' = letzte Tabs, 'newtab' = leerer Start
+  // Start & search
+  startup: 'restore',                // 'restore' = last tabs, 'newtab' = empty start
   homePage: 'kernel://newtab',
   searchEngine: 'duckduckgo',
   customSearchUrl: 'https://www.google.com/search?q=%s',
   newTabShowShortcuts: true,
-  searchSuggestions: true,           // Suchvorschläge der Suchmaschine in der Adressleiste
-  newTabBackground: '#000000',        // Farbe (#...) oder 'image' (Hintergrundbild in userData)
-  newTabWallpaper: '',               // ID des gewählten Hintergrunds aus der Galerie ('' = eigenes Bild)
-  newTabDim: 25,                     // Bild abdunkeln in %
+  searchSuggestions: true,           // search engine suggestions in the address bar
+  newTabBackground: '#000000',        // color (#...) or 'image' (background image in userData)
+  newTabWallpaper: '',               // ID of the chosen gallery background ('' = own image)
+  newTabDim: 25,                     // darken image in %
   newTabShowSearch: false,
   newTabShowClock: true,
   newTabBgStamp: 0,
   importOffered: false,
-  // Leistung
+  // Performance
   performanceMode: 'optimized',      // 'optimized' (Turbo) | 'normal'
-  instantLinks: true,                // Turbo: Links beim Draufzeigen im Hintergrund vorladen
+  instantLinks: true,                // Turbo: preload links on hover
   ramSaver: true,
   ramSaverMinutes: 15,
-  maxRendererProcesses: 0,           // 0 = automatisch
-  // Werbeblocker
+  maxRendererProcesses: 0,           // 0 = automatic
+  // Ad blocker
   adblock: true,
   hideCookieBanners: true,
   adblockAllow: [],
@@ -36,14 +36,14 @@ const DEFAULT_SETTINGS = {
   downloadConnections: 8,
   downloadFolder: '',
   askWhereToSave: false,
-  // Medien
-  mediaSniffer: false,               // Medien automatisch suchen (aus = nur wenn das Medien-Fenster offen ist)
+  // Media
+  mediaSniffer: false,               // find media automatically (off = only while the media panel is open)
   mediaMinImageKB: 20,
   ytDlpPath: '',
-  // Passwörter
+  // Passwords
   offerToSavePasswords: true,
   autofillPasswords: true,
-  // Aussehen
+  // Appearance
   theme: 'dark',                     // 'system' | 'light' | 'dark'
   accent: '#8b7cf6',
   toolbar: { media: true, extensions: true, passwords: true, screenshot: false, copyLink: false, downloads: true },
@@ -60,9 +60,9 @@ class Store {
     this.bookmarks = this._read('bookmarks.json', []);
     this.history = this._read('history.json', []);
     this.neverSave = this._read('never-save.json', []);
-    this.shortcuts = this._read('shortcuts.json', null); // null = noch nie eingerichtet
+    this.shortcuts = this._read('shortcuts.json', null); // null = never set up
     this.favicons = this._read('favicons.json', {});     // Host -> Favicon-URL
-    // alte Standardwerte auf neue Standardwerte heben (nur wenn nie geändert)
+    // lift old defaults to new defaults (only if never changed)
     if (Object.keys(saved).length && !saved.v2) {
       if (this.settings.accent === '#3b6ea5') this.settings.accent = DEFAULT_SETTINGS.accent;
       if (this.settings.theme === 'system') this.settings.theme = DEFAULT_SETTINGS.theme;
@@ -80,7 +80,7 @@ class Store {
     catch { return fallback; }
   }
 
-  // Schreibt verzögert und atomar (tmp + rename), damit nichts kaputtgeht.
+  // Writes debounced and atomically (tmp + rename) so nothing gets corrupted.
   _write(name, data, immediate = false) {
     const doWrite = () => {
       const tmp = this._file(name + '.tmp');
@@ -103,7 +103,7 @@ class Store {
     this._savePasswords(true);
   }
 
-  // ---------- Einstellungen ----------
+  // ---------- Settings ----------
   setSettings(patch) {
     for (const [k, v] of Object.entries(patch)) {
       if (k in DEFAULT_SETTINGS) this.settings[k] = k === 'toolbar' ? { ...this.settings.toolbar, ...v } : v;
@@ -117,7 +117,7 @@ class Store {
     return this.settings;
   }
 
-  // ---------- Lesezeichen ----------
+  // ---------- Bookmarks ----------
   addBookmark(b) {
     if (this.bookmarks.some(x => x.url === b.url)) return;
     this.bookmarks.push({ id: crypto.randomUUID(), title: b.title || b.url, url: b.url, folder: b.folder || '', added: Date.now() });
@@ -133,7 +133,7 @@ class Store {
     this._write('bookmarks.json', this.bookmarks);
   }
 
-  // ---------- Kacheln (Neuer Tab) ----------
+  // ---------- Shortcuts (new tab) ----------
   setShortcuts(list) {
     this.shortcuts = (list || []).filter(x => x && /^https?:/.test(x.url)).slice(0, 48)
       .map(x => ({ id: x.id || crypto.randomUUID(), title: String(x.title || '').slice(0, 60), url: x.url }));
@@ -147,7 +147,7 @@ class Store {
     this._write('favicons.json', this.favicons);
   }
 
-  // ---------- Verlauf ----------
+  // ---------- History ----------
   addHistory(url, title) {
     if (!/^https?:/.test(url)) return;
     const last = this.history[this.history.length - 1];
@@ -171,7 +171,7 @@ class Store {
   }
   clearHistory() { this.history = []; this._write('history.json', this.history, true); }
 
-  // ---------- Passwörter ----------
+  // ---------- Passwords ----------
   _loadPasswords() {
     try {
       const raw = fs.readFileSync(this._file('passwords.bin'));

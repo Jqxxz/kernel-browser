@@ -1,4 +1,4 @@
-// Übernimmt Theme/Akzentfarbe aus den Einstellungen für interne Seiten
+// Applies theme/accent color from the settings to internal pages
 (function () {
   const mq = matchMedia('(prefers-color-scheme: dark)');
   let current = null;

@@ -1,41 +1,41 @@
-# Kernel – schlichter, schneller Browser
+# Kernel – a clean, fast browser
 
-Basiert auf Chromium (über Electron 45 / Chromium 156). Schlichtes, dunkles Design.
+Built on Chromium (via Electron 45 / Chromium 156). Simple, dark design.
 
-## Installieren
-Unter **Releases** die Datei `Kernel-win-x64.zip` laden, entpacken und `Kernel.exe` starten.
-Neue Versionen holt Kernel selbst: *Einstellungen → Über Kernel → Nach Updates suchen*.
+## Install
+Download `Kernel-win-x64.zip` from **Releases**, unzip it and start `Kernel.exe`.
+Kernel updates itself: *Settings → About Kernel → Check for updates*.
 
-## Entwickeln
+## Develop
 ```
 npm install
-npm start          # Kernel aus dem Quellcode starten
-npm run dist       # App bauen (dist/win-unpacked)
+npm start          # run Kernel from source
+npm run dist       # build the app (dist/win-unpacked)
 ```
 
-## Funktionen
-| Bereich | Was es kann |
+## Features
+| Area | What it does |
 |---|---|
-| **Turbo-Modus** | Sofort-Links (Seiten laden beim Zeigen auf Links vor), vorgeladener neuer Tab, vorgewärmte Verbindungen, Skript-Cache, 1 GB Cache, GPU-Rasterung, QUIC. |
-| **Adressleiste** | Vorschläge aus Verlauf, Lesezeichen, offenen Tabs und der Suchmaschine. Kürzel wie `yt`, `g`, `w`, `gh`. Suchmaschine direkt wählbar. |
-| **Tabs** | Angeheftete Tabs, Tab-Suche (Strg+Umschalt+A), private Tabs, RAM-Sparer (inaktive Tabs schlafen). |
-| **Neuer Tab** | Uhr, eigene Kacheln, Hintergründe von wallhaven.cc oder eigenes Bild. |
-| **Passwörter** | Verschlüsselt mit Windows DPAPI. Anmelde-Popup mit „Anmelden“ / „Ausfüllen“, auch für zweistufige Logins. |
-| **Import** | Passwörter, Lesezeichen, Verlauf und Kacheln direkt aus Brave, Chrome, Edge, Opera, Vivaldi und Firefox. CSV/HTML als Ausweg. |
-| **Erweiterungen** | Aus dem Chrome Web Store installierbar (über electron-chrome-extensions). |
-| **Werbeblocker** | Ghostery-Engine mit EasyList, EasyPrivacy, uBlock-Listen und Cookie-Banner-Filter. Ausnahmen pro Seite. |
-| **Downloads & Medien** | Turbo-Downloads mit mehreren Verbindungen, Videos/Bilder jeder Seite laden, yt-dlp für YouTube & Co. |
-| **Sonstiges** | Standardbrowser-Registrierung, Screenshot, Bild-in-Bild, Seite übersetzen, Updates per Knopfdruck. |
+| **Turbo mode** | Instant links (pages preload when you point at a link), preloaded new tab, pre-warmed connections, script cache, 1 GB cache, GPU rasterization, QUIC. |
+| **Address bar** | Suggestions from history, bookmarks, open tabs and your search engine. Keywords like `yt`, `g`, `w`, `gh`. Pick the search engine right in the bar. |
+| **Tabs** | Pinned tabs, tab search (Ctrl+Shift+A), private tabs, memory saver (inactive tabs go to sleep). |
+| **New tab** | Clock, your own shortcuts, backgrounds from wallhaven.cc or your own image. |
+| **Passwords** | Encrypted with Windows DPAPI. Sign-in popup with “Sign in” / “Fill”, also for two-step logins. |
+| **Import** | Passwords, bookmarks, history and shortcuts directly from Brave, Chrome, Edge, Opera, Vivaldi and Firefox. CSV/HTML as a fallback. |
+| **Extensions** | Install from the Chrome Web Store (via electron-chrome-extensions). |
+| **Ad blocker** | Ghostery engine with EasyList, EasyPrivacy, uBlock lists and cookie banner filters. Per-site exceptions. |
+| **Downloads & media** | Turbo downloads over several connections, download videos/images from any page, yt-dlp for YouTube & co. |
+| **More** | Default browser registration, screenshot, picture in picture, page translation, one-click updates. |
 
-## Struktur
+## Structure
 ```
-src/main/      Hauptprozess (Tabs, Netzwerk, Speicher, Import, Erweiterungen, Updates)
-src/preload/   Brücken für Oberfläche, Webseiten und das Vorschlagsfenster
-src/ui/        Tab-Leiste, Adressleiste, Seitenpanel, Vorschlagsfenster
-src/pages/     kernel://newtab, kernel://settings, kernel://history, Fehlerseite
+src/main/      main process (tabs, network, storage, import, extensions, updates)
+src/preload/   bridges for the UI, web pages and the suggestion window
+src/ui/        tab bar, address bar, side panel, suggestion window
+src/pages/     kernel://newtab, kernel://settings, kernel://history, error page
 ```
-Daten liegen in `%APPDATA%\Kernel`.
+Data is stored in `%APPDATA%\Kernel`.
 
-## Grenzen
-- DRM-Streams (Netflix, Disney+, Spotify) lassen sich nicht herunterladen.
-- Nicht alle Chrome-Erweiterungen laufen vollständig.
+## Limits
+- DRM streams (Netflix, Disney+, Spotify) can't be downloaded.
+- Not every Chrome extension works fully.

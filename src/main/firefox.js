@@ -1,5 +1,5 @@
-// Import aus Firefox (und Ablegern wie LibreWolf, Waterfox, Floorp, Zen):
-// Passwörter (logins.json + key4.db, ohne Hauptpasswort), Lesezeichen und Verlauf (places.sqlite).
+// Import from Firefox (and forks like LibreWolf, Waterfox, Floorp, Zen):
+// passwords (logins.json + key4.db, no primary password), bookmarks and history (places.sqlite).
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -17,7 +17,7 @@ function firefoxProfiles() {
     const base = path.join(roaming, ...parts);
     const dir = path.join(base, 'Profiles');
     if (!fs.existsSync(dir)) continue;
-    // Namen aus profiles.ini, sonst Ordnername
+    // names from profiles.ini, else folder name
     const names = {};
     try {
       let cur = {};
@@ -37,7 +37,7 @@ function firefoxProfiles() {
   return out;
 }
 
-// ---------- minimaler DER-Leser ----------
+// ---------- minimal DER reader ----------
 function der(buf, pos = 0) {
   const tag = buf[pos]; let len = buf[pos + 1]; let off = pos + 2;
   if (len & 0x80) { const n = len & 0x7f; len = 0; for (let i = 0; i < n; i++) len = len * 256 + buf[off + i]; off += n; }
@@ -53,15 +53,15 @@ function oid(n) {
   return parts.join('.');
 }
 
-// PBES2 (PBKDF2-SHA256 + AES-256-CBC) – Format aktueller Firefox-Profile
+// PBES2 (PBKDF2-SHA256 + AES-256-CBC) – format of current Firefox profiles
 function pbes2(blob, globalSalt) {
   const root = der(blob);
   const alg = root.kids[0];
-  if (oid(alg.kids[0]) !== '1.2.840.113549.1.5.13') throw new Error('altes Firefox-Profil (bitte CSV-Export nutzen)');
+  if (oid(alg.kids[0]) !== '1.2.840.113549.1.5.13') throw new Error('old Firefox profile (please use CSV export)');
   const kdf = alg.kids[1].kids[0].kids[1];
   const salt = val(kdf.kids[0]), iter = int(kdf.kids[1]), keyLen = int(kdf.kids[2]);
   const ivRaw = val(alg.kids[1].kids[1].kids[1]);
-  const pw = crypto.createHash('sha1').update(globalSalt).digest(); // Hauptpasswort leer
+  const pw = crypto.createHash('sha1').update(globalSalt).digest(); // empty primary password
   const key = crypto.pbkdf2Sync(pw, salt, iter, keyLen, 'sha256');
   const iv = ivRaw.length === 16 ? ivRaw : Buffer.concat([Buffer.from([0x04, 0x0e]), ivRaw]);
   const d = crypto.createDecipheriv('aes-256-cbc', key, iv);
@@ -83,12 +83,12 @@ function masterKey(profileDir) {
     const meta = db.prepare("SELECT item1, item2 FROM metaData WHERE id = 'password'").get();
     const globalSalt = Buffer.from(meta.item1);
     const check = pbes2(Buffer.from(meta.item2), globalSalt);
-    if (!check.toString('latin1').startsWith('password-check')) throw new Error('Firefox hat ein Hauptpasswort – bitte CSV-Export nutzen');
+    if (!check.toString('latin1').startsWith('password-check')) throw new Error('Firefox has a primary password – please use CSV export');
     for (const r of db.prepare('SELECT a11 FROM nssPrivate').all()) {
       if (!r.a11) continue;
       try { return pbes2(Buffer.from(r.a11), globalSalt); } catch {}
     }
-    throw new Error('kein Schlüssel gefunden');
+    throw new Error('no key found');
   } finally { done(); }
 }
 function decryptField(b64, key) {
@@ -128,7 +128,7 @@ function readBookmarks(profileDir) {
       const parts = []; let f = folders.get(id); let top = null;
       while (f) { if (/_{2,}$/.test(f.guid || '')) { top = f.guid; break; } parts.unshift(f.title || ''); f = folders.get(f.parent); }
       const p = parts.filter(Boolean).join('/');
-      return top === 'toolbar_____' ? p : ['Weitere', p].filter(Boolean).join('/');
+      return top === 'toolbar_____' ? p : ['Other', p].filter(Boolean).join('/');
     };
     return db.prepare('SELECT b.title, p.url, b.parent FROM moz_bookmarks b JOIN moz_places p ON b.fk = p.id WHERE b.type = 1').all()
       .filter(r => /^https?:/.test(r.url)).map(r => ({ title: r.title || r.url, url: r.url, folder: folderPath(r.parent) }));
@@ -147,7 +147,7 @@ function countHistory(profileDir) {
   try { const { db, done } = openCopy(path.join(profileDir, 'places.sqlite')); try { return Math.min(5000, db.prepare('SELECT COUNT(*) n FROM moz_places WHERE last_visit_date IS NOT NULL AND hidden = 0').get().n); } finally { done(); } }
   catch { return 0; }
 }
-// Angeheftete Kacheln der Firefox-Startseite
+// Pinned shortcuts of the Firefox new tab page
 function readShortcuts(profileDir) {
   try {
     const m = fs.readFileSync(path.join(profileDir, 'prefs.js'), 'utf8').match(/user_pref\("browser\.newtabpage\.pinned",\s*"((?:[^"\\]|\\.)*)"\)/);

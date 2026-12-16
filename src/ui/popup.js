@@ -1,4 +1,4 @@
-// Schwebendes Fenster: Vorschläge unter der Adressleiste und Tab-Suche (Strg+Umschalt+A)
+// Floating window: suggestions under the address bar and tab search (Ctrl+Shift+A)
 const list = document.getElementById('list');
 const q = document.getElementById('q');
 let data = { mode: 'suggest', items: [], sel: -1 };
@@ -32,7 +32,7 @@ function renderSuggest() {
   report();
 }
 
-// ---- Tab-Suche ----
+// ---- Tab search ----
 function filteredTabs() {
   const f = q.value.trim().toLowerCase();
   return data.items.filter(t => !f || (t.title + ' ' + t.sub).toLowerCase().includes(f));
@@ -42,7 +42,7 @@ function renderTabs() {
   if (tabSel >= items.length) tabSel = Math.max(0, items.length - 1);
   list.innerHTML = items.length ? items.map((it, i) => `<div class="row${i === tabSel ? ' sel' : ''}" data-id="${it.id}">
     <span class="ic">${icon(it)}</span><span class="t">${mark(it.title, q.value.trim())}</span><span class="u">${esc(it.sub)}</span>
-    ${it.tag ? `<span class="tag">${esc(it.tag)}</span>` : ''}</div>`).join('') : '<div class="empty">Kein Tab gefunden</div>';
+    ${it.tag ? `<span class="tag">${esc(it.tag)}</span>` : ''}</div>`).join('') : '<div class="empty">No tab found</div>';
   for (const img of list.querySelectorAll('img')) img.onerror = () => { img.replaceWith(document.createRange().createContextualFragment(ICON.globe)); };
   list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
   report();
@@ -56,7 +56,7 @@ q.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { e.preventDefault(); kern.call('close'); }
 });
 
-// Größe ans Hauptprogramm melden, damit das Fenster genau passt
+// report the size to the main process so the window fits exactly
 function report() { requestAnimationFrame(() => kern.call('size', Math.ceil(document.getElementById('box').getBoundingClientRect().height) + 12)); }
 
 list.addEventListener('mousedown', (e) => {

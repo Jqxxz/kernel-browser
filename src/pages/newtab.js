@@ -1,16 +1,16 @@
-// Neuer Tab: Uhr, eigene Kacheln, Hintergrund-Galerie
+// New tab: clock, own shortcuts, background gallery
 const $ = (s) => document.querySelector(s);
 let S = {};
 let tiles = [];       // [{id,title,url}]
 let favicons = {};
 let editing = null;
-let cat = 'Beliebt';
+let cat = 'Popular';
 
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
-// ---------------- Uhr ----------------
-const fmtTime = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
-const fmtDate = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+// ---------------- Clock ----------------
+const fmtTime = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const fmtDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 function tick() {
   const d = new Date();
   $('#time').textContent = fmtTime.format(d);
@@ -18,7 +18,7 @@ function tick() {
   clearTimeout(tick.t); tick.t = setTimeout(tick, 60000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 20);
 }
 
-// ---------------- Hintergrund ----------------
+// ---------------- Background ----------------
 function applyBg() {
   const v = S.newTabBackground || '#000000';
   const bg = $('#bg');
@@ -26,7 +26,7 @@ function applyBg() {
   bg.style.backgroundImage = image ? `url("kernel://newtab/bg?${S.newTabBgStamp || ''}")` : 'none';
   bg.style.backgroundColor = image ? '#000' : v;
   $('#dim').style.opacity = image ? (S.newTabDim ?? 25) / 100 : 0;
-  $('#credit').textContent = image && S.newTabWallpaper ? 'Bild: wallhaven.cc/w/' + S.newTabWallpaper : '';
+  $('#credit').textContent = image && S.newTabWallpaper ? 'Image: wallhaven.cc/w/' + S.newTabWallpaper : '';
   $('#dim-range').value = S.newTabDim ?? 25; $('#dim-val').textContent = (S.newTabDim ?? 25) + ' %';
   markSelected();
 }
@@ -38,12 +38,12 @@ function markSelected() {
     b.classList.toggle('on', on);
   }
 }
-// ---------- Galerie (wallhaven.cc) ----------
+// ---------- Gallery (wallhaven.cc) ----------
 let whCats = [], whPage = 1, whLast = 1, whQuery = '', whSeq = 0;
 async function renderCats() {
   if (!whCats.length) whCats = await kern.call('wallhaven-cats').catch(() => []);
   const box = $('#cats'); box.innerHTML = '';
-  for (const c of [...whCats, 'Farben']) {
+  for (const c of [...whCats, 'Colors']) {
     const b = document.createElement('button');
     b.textContent = c; b.classList.toggle('on', !whQuery && c === cat);
     b.onclick = () => { cat = c; whQuery = ''; $('#wh-q').value = ''; renderCats(); renderGallery(); };
@@ -60,7 +60,7 @@ function wpButton(it) {
     if (b.classList.contains('loading')) return;
     b.classList.add('loading');
     try { await kern.call('set-wallpaper', { id: it.id, full: it.full }); }
-    catch { b.querySelector('span').textContent = 'Laden fehlgeschlagen'; }
+    catch { b.querySelector('span').textContent = 'Download failed'; }
     b.classList.remove('loading');
   };
   return b;
@@ -70,7 +70,7 @@ async function renderGallery(more = false) {
   const seq = ++whSeq;
   if (!more) { g.innerHTML = ''; g.scrollTop = 0; whPage = 1; }
   g.querySelector('.more-btn')?.remove();
-  if (!whQuery && cat === 'Farben') {
+  if (!whQuery && cat === 'Colors') {
     for (const [name, c] of WP_COLORS) {
       const b = document.createElement('button');
       b.className = 'wp color'; b.dataset.color = c; b.style.background = c; b.style.boxShadow = 'inset 0 0 0 1px rgba(255,255,255,.1)';
@@ -81,32 +81,32 @@ async function renderGallery(more = false) {
     if (S.newTabBgStamp && !S.newTabWallpaper) {
       const b = document.createElement('button');
       b.className = 'wp'; b.style.backgroundImage = `url("kernel://newtab/bg?${S.newTabBgStamp}")`;
-      b.innerHTML = '<span>Eigenes Bild</span>';
+      b.innerHTML = '<span>Own image</span>';
       b.onclick = () => kern.call('set', { newTabBackground: 'image' });
       g.appendChild(b);
     }
     markSelected();
     return;
   }
-  const note = document.createElement('p'); note.className = 'gal-note'; note.textContent = 'Lädt …';
+  const note = document.createElement('p'); note.className = 'gal-note'; note.textContent = 'Loading …';
   g.appendChild(note);
   try {
     const r = await kern.call('wallhaven', cat, whQuery, whPage);
     if (seq !== whSeq) return;
     note.remove();
     whLast = r.last;
-    if (!r.items.length && !more) { note.textContent = 'Nichts gefunden.'; g.appendChild(note); return; }
+    if (!r.items.length && !more) { note.textContent = 'Nothing found.'; g.appendChild(note); return; }
     for (const it of r.items) g.appendChild(wpButton(it));
     if (whPage < whLast) {
       const m = document.createElement('button');
-      m.className = 'btn sm more-btn'; m.textContent = 'Mehr laden';
+      m.className = 'btn sm more-btn'; m.textContent = 'Load more';
       m.onclick = () => { whPage++; renderGallery(true); };
       g.appendChild(m);
     }
     markSelected();
   } catch (e) {
     if (seq !== whSeq) return;
-    note.textContent = 'Wallhaven ist gerade nicht erreichbar.';
+    note.textContent = 'Wallhaven is not reachable right now.';
   }
 }
 $('#wh-search').addEventListener('submit', (e) => {
@@ -121,11 +121,11 @@ $('#bg-image').onclick = () => kern.call('pick-background');
 $('#dim-range').oninput = (e) => { $('#dim').style.opacity = e.target.value / 100; $('#dim-val').textContent = e.target.value + ' %'; };
 $('#dim-range').onchange = (e) => kern.call('set', { newTabDim: Number(e.target.value) });
 
-// ---------------- Kacheln ----------------
+// ---------------- Shortcuts ----------------
 function iconChain(url) {
   const h = hostOf(url);
   let origin = ''; try { origin = new URL(url).origin; } catch {}
-  // min: kleinere Bilder gelten als "nicht gefunden" (der Dienst liefert sonst einen Platzhalter)
+  // min: smaller images count as "not found" (the service returns a placeholder otherwise)
   return [favicons['@' + h] && { src: favicons['@' + h], min: 1 },
     { src: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=64`, min: 32 },
     (favicons[h] || favicons['www.' + h]) && { src: favicons[h] || favicons['www.' + h], min: 1 },
@@ -138,19 +138,19 @@ async function load(noOffer) {
   render();
   const offer = noOffer ? null : await kern.call('import-offer');
   if (offer) {
-    const parts = [offer.passwords && `${offer.passwords} Passwörter`, offer.bookmarks && `${offer.bookmarks} Lesezeichen`,
-      offer.history && 'Verlauf', offer.tiles && `${offer.tiles} Kacheln`].filter(Boolean);
-    const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' und ' + parts[parts.length - 1] : parts[0];
-    $('#offer-text').textContent = `${list} aus ${offer.browser} übernehmen?`;
+    const parts = [offer.passwords && `${offer.passwords} passwords`, offer.bookmarks && `${offer.bookmarks} bookmarks`,
+      offer.history && 'history', offer.tiles && `${offer.tiles} shortcuts`].filter(Boolean);
+    const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+    $('#offer-text').textContent = `Import ${list} from ${offer.browser}?`;
     $('#offer').hidden = false;
     $('#offer-yes').onclick = async () => {
-      $('#offer-yes').disabled = true; $('#offer-yes').textContent = 'Wird übernommen …';
+      $('#offer-yes').disabled = true; $('#offer-yes').textContent = 'Importing …';
       const r = await kern.call('import-accept', offer.dir).catch(() => null);
-      $('#offer-yes').hidden = true; $('#offer-no').textContent = 'Schließen'; $('#offer-yes').disabled = false;
+      $('#offer-yes').hidden = true; $('#offer-no').textContent = 'Close'; $('#offer-yes').disabled = false;
       $('#offer-no').onclick = () => { $('#offer').hidden = true; };
-      $('#offer-text').textContent = r ? `Übernommen: ${r.passwords + r.updated} Passwörter, ${r.bookmarks} Lesezeichen, ${r.history} Verlaufseinträge, ${r.tiles} Kacheln.`
-        + (r.locked ? ` ${r.locked} Passwörter sind in ${offer.browser} zusätzlich gesperrt – die kannst du per CSV in den Einstellungen nachholen.` : '')
-        + (r.errors.length ? ' ' + r.errors.join(' ') : '') : 'Übernehmen fehlgeschlagen.';
+      $('#offer-text').textContent = r ? `Imported: ${r.passwords + r.updated} passwords, ${r.bookmarks} bookmarks, ${r.history} history entries, ${r.tiles} shortcuts.`
+        + (r.locked ? ` ${r.locked} passwords are additionally locked in ${offer.browser} – you can bring them over via CSV in the settings.` : '')
+        + (r.errors.length ? ' ' + r.errors.join(' ') : '') : 'Import failed.';
       load(true);
     };
     $('#offer-no').onclick = () => { kern.call('import-decline'); $('#offer').hidden = true; };
@@ -173,7 +173,7 @@ function render() {
     img.onload = () => { if (img.naturalWidth < chain[0].min) img.onerror(); };
     img.src = chain[0].src; ic.appendChild(img);
     const t = document.createElement('div'); t.className = 't'; t.textContent = s.title || hostOf(s.url);
-    const more = document.createElement('button'); more.className = 'more'; more.textContent = '⋯'; more.title = 'Bearbeiten';
+    const more = document.createElement('button'); more.className = 'more'; more.textContent = '⋯'; more.title = 'Edit';
     more.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openMenu(i, e.clientX, e.clientY); };
     a.append(ic, t, more);
     a.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu(i, e.clientX, e.clientY); });
@@ -192,7 +192,7 @@ function render() {
   if (tiles.length < 48) {
     const add = document.createElement('a');
     add.className = 'site add'; add.href = '#';
-    add.innerHTML = '<div class="ic">+</div><div class="t">Seite hinzufügen</div>';
+    add.innerHTML = '<div class="ic">+</div><div class="t">Add site</div>';
     add.onclick = (e) => { e.preventDefault(); openDialog(null); };
     box.appendChild(add);
   }
@@ -215,7 +215,7 @@ $('#menu').addEventListener('click', (e) => {
 function openDialog(i) {
   editing = i;
   const s = i === null ? { title: '', url: '' } : tiles[i];
-  $('#dlg-title').textContent = i === null ? 'Seite hinzufügen' : 'Kachel bearbeiten';
+  $('#dlg-title').textContent = i === null ? 'Add site' : 'Edit shortcut';
   $('#dlg-name').value = s.title; $('#dlg-url').value = s.url;
   $('#dlg-del').hidden = i === null;
   $('#dlg').hidden = false;
@@ -236,7 +236,7 @@ $('#dlg-form').addEventListener('submit', (e) => {
   closeDialog(); save();
 });
 
-// ---------------- Anpassen ----------------
+// ---------------- Customize ----------------
 $('#cust-btn').onclick = async (e) => {
   e.stopPropagation();
   const p = $('#cust');
@@ -246,12 +246,12 @@ $('#cust-btn').onclick = async (e) => {
   for (const src of await kern.call('shortcut-sources')) {
     const b = document.createElement('button');
     b.className = 'btn sm';
-    b.textContent = `Kacheln aus ${src.browser} übernehmen (${src.count})`;
+    b.textContent = `Import shortcuts from ${src.browser} (${src.count})`;
     b.onclick = async () => {
       const list = await kern.call('shortcuts-import', src.dir);
       const have = new Set(tiles.map(t => t.url));
       for (const s of list) if (!have.has(s.url)) tiles.push(s);
-      save(); b.textContent = 'Übernommen ✓'; b.disabled = true;
+      save(); b.textContent = 'Imported ✓'; b.disabled = true;
     };
     box.appendChild(b);
   }
@@ -265,7 +265,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDia
 $('#opt-clock').onchange = (e) => kern.call('set', { newTabShowClock: e.target.checked });
 $('#opt-sites').onchange = (e) => kern.call('set', { newTabShowShortcuts: e.target.checked });
 $('#opt-search').onchange = (e) => kern.call('set', { newTabShowSearch: e.target.checked });
-$('#tiles-reset').onclick = () => { if (confirm('Alle Kacheln entfernen?')) { tiles = []; save(); } };
+$('#tiles-reset').onclick = () => { if (confirm('Remove all shortcuts?')) { tiles = []; save(); } };
 
 $('#f').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -273,7 +273,7 @@ $('#f').addEventListener('submit', (e) => {
   if (v) kern.call('navigate', v);
 });
 
-// theme.js kann die Einstellungen schon geschickt haben, bevor dieses Skript lief -> selbst holen
+// theme.js may have sent the settings before this script ran -> fetch them ourselves
 let started = false;
 async function onSettings(s) {
   const first = !started; started = true;
@@ -284,12 +284,12 @@ async function onSettings(s) {
   $('#clock').hidden = S.newTabShowClock === false;
   if (!$('#clock').hidden) tick();
   $('#f').hidden = !S.newTabShowSearch;
-  if (S.newTabShowSearch) { const eng = await kern.call('engine'); $('#engine-ic').src = eng.icon; $('#q').placeholder = eng.name + ' durchsuchen oder Adresse eingeben'; }
+  if (S.newTabShowSearch) { const eng = await kern.call('engine'); $('#engine-ic').src = eng.icon; $('#q').placeholder = 'Search ' + eng.name + ' or enter address'; }
   applyBg();
   if (first) load(); else render();
 }
 document.addEventListener('kern-settings', (e) => onSettings(e.detail));
 if (window.kernTheme?.current) onSettings(window.kernTheme.current);
 else kern.call('settings').then(s => { if (!started) onSettings(s); });
-// Vorrats-Tab: beim Sichtbarwerden Uhr sofort aktualisieren
+// preloaded tab: update the clock right away when it becomes visible
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#clock').hidden) tick(); });

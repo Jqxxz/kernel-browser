@@ -1,6 +1,6 @@
-// Werbe- und Trackerblocker auf Basis der Ghostery-Engine (EasyList, EasyPrivacy, uBlock-Listen).
-// Bewusst schlank: nur ein Netzwerk-Hook, Seiten-Ausnahmen, Zähler pro Tab.
-// Die kompilierte Engine wird gecacht und einmal pro Woche erneuert.
+// Ad and tracker blocker based on the Ghostery engine (EasyList, EasyPrivacy, uBlock lists).
+// Deliberately lean: one network hook, per-site exceptions, counter per tab.
+// The compiled engine is cached and refreshed once a week.
 const { app, net, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -16,8 +16,8 @@ class AdBlock {
     this.engine = null;
     this.kind = null;
     this.sessions = new Set();
-    this.blocked = new Map();   // webContentsId -> Anzahl
-    this.pageHost = new Map();  // webContentsId -> Host der Seite (für Ausnahmen)
+    this.blocked = new Map();   // webContentsId -> count
+    this.pageHost = new Map();  // webContentsId -> page host (for exceptions)
     this.listeners = new Set();
     this._preloadIds = new Map();
     this._ipc = false;
@@ -64,7 +64,7 @@ class AdBlock {
   }
   async _refresh(kind) { const e = await this._download(kind); if (this.kind === kind) this.engine = e; }
 
-  // Hängt den Blocker an eine Sitzung – oder komplett ab (dann null Aufwand pro Anfrage).
+  // Attaches the blocker to a session – or removes it entirely (then zero cost per request).
   async apply(ses) {
     this.sessions.add(ses);
     const on = this.getSettings().adblock;
@@ -74,20 +74,20 @@ class AdBlock {
       if (id !== undefined) { ses.unregisterPreloadScript(id); this._preloadIds.delete(ses); }
       return;
     }
-    try { await this.load(); } catch { return; } // offline beim ersten Start: ohne Blocker weiter
+    try { await this.load(); } catch { return; } // offline on first start: continue without blocker
     ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => this._onRequest(d, cb));
     if (process.env.KERN_AB_MODE === 'network') return;
     if (!this._preloadIds.has(ses)) this._preloadIds.set(ses, ses.registerPreloadScript({ type: 'frame', filePath: PRELOAD }));
     if (!this._ipc) {
       this._ipc = true;
       ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (e, url, msg) => this._cosmetics(e, url, msg));
-      // Kein Dauer-Beobachter des DOMs: auf Seiten wie YouTube kostet das ständig CPU (Regeln werden beim Laden angewendet)
+      // No permanent DOM observer: on sites like YouTube it costs CPU all the time (rules are applied on load)
       ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', () => false);
     }
   }
 
-  // Eigene Version der Kosmetik-Einspritzung. Die Bibliothek spritzt Skripte bei JEDEM Frame in den Hauptframe
-  // (auf YouTube x-fach -> Endlosschleifen, Video lädt nicht). Hier: pro Frame genau einmal, in den richtigen Frame.
+  // Own version of the cosmetic injection. The library injects scripts into the main frame for EVERY frame
+  // (many times on YouTube -> endless loops, video won't load). Here: exactly once per frame, into the right frame.
   _cosmetics(e, url, msg) {
     if (!this.engine || !this.getSettings().adblock || !/^https?:/.test(url || '')) return;
     if (this.allowed(this.pageHost.get(e.sender.id))) return;
@@ -114,7 +114,7 @@ class AdBlock {
       if (frame === e.sender.mainFrame) e.sender.insertCSS(r.styles, { cssOrigin: 'user' }).catch(() => {});
       else frame.executeJavaScript(`(()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(r.styles)};(document.head||document.documentElement).appendChild(s)})()`).catch(() => {});
     }
-    // jedes Skript in eigenem Gültigkeitsbereich, sonst kollidieren Deklarationen (z. B. "JSONPath") und alles bricht ab
+    // each script in its own scope, otherwise declarations collide (e.g. "JSONPath") and everything breaks
     if (r.scripts?.length) frame.executeJavaScript(r.scripts.map(x => `try{(function(){${x}\n})();}catch(e){}`).join('\n'), false).catch(() => {});
   }
 

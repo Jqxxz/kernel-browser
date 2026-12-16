@@ -1,8 +1,8 @@
 {
   "name": "kernel-browser",
   "productName": "Kernel",
-  "version": "0.2.1",
-  "description": "Kernel - ein schlichter, schneller Chromium-Browser",
+  "version": "0.3.0",
+  "description": "Kernel – a clean, fast Chromium-based browser",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
@@ -24,7 +24,6 @@
       "icon": "build/icon.ico"
     },
     "electronLanguages": [
-      "de",
       "en-US"
     ],
     "asar": true,

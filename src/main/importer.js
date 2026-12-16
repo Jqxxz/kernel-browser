@@ -1,8 +1,8 @@
-// Import aus anderen Browsern.
-// Chromium-Browser (Brave, Chrome, Edge, Opera, Vivaldi ...): direkt aus dem Profilordner –
-// Passwörter (Login Data, AES-GCM mit Windows-DPAPI-Schlüssel des Nutzers), Lesezeichen, Verlauf, Kacheln.
-// Passwörter mit "App-Bound Encryption" (v20) lassen sich so nicht lesen -> dann CSV-Export als Ausweg.
-// Firefox, Bitwarden & Co.: CSV.
+// Import from other browsers.
+// Chromium browsers (Brave, Chrome, Edge, Opera, Vivaldi ...): directly from the profile folder –
+// passwords (Login Data, AES-GCM with the user's Windows DPAPI key), bookmarks, history, shortcuts.
+// Passwords with "App-Bound Encryption" (v20) can't be read this way -> CSV export as fallback.
+// Firefox is handled in firefox.js; Bitwarden & co.: CSV.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -36,7 +36,7 @@ function toCsvField(v) {
   return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }
 
-// Erkennt die Spalten automatisch (Chrome/Brave/Edge: name,url,username,password,note;
+// Detects the columns automatically (Chrome/Brave/Edge: name,url,username,password,note;
 // Firefox: url,username,password,...; Bitwarden: login_uri,login_username,login_password)
 function passwordsFromCsv(text) {
   const rows = parseCsv(text);
@@ -47,7 +47,7 @@ function passwordsFromCsv(text) {
   const iUser = col('username', 'login_username', 'user', 'email', 'login');
   const iPass = col('password', 'login_password', 'pass');
   const iNote = col('note', 'notes', 'comment');
-  if (iUrl < 0 || iPass < 0) throw new Error('Unbekanntes CSV-Format – Spalten "url" und "password" fehlen.');
+  if (iUrl < 0 || iPass < 0) throw new Error('Unknown CSV format – columns "url" and "password" are missing.');
   return rows.slice(1).map(r => ({
     origin: (r[iUrl] || '').trim(),
     username: iUser >= 0 ? r[iUser] || '' : '',
@@ -66,7 +66,7 @@ function passwordsToCsv(list) {
   return lines.join('\r\n');
 }
 
-// ---------- Lesezeichen aus Chromium-Browsern ----------
+// ---------- Bookmarks from Chromium browsers ----------
 function chromiumProfiles() {
   const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const roaming = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
@@ -83,15 +83,15 @@ function chromiumProfiles() {
   const found = [];
   for (const [name, dir] of browsers) {
     if (!fs.existsSync(dir)) continue;
-    // Opera speichert direkt im Ordner, die anderen in Default / Profile N
-    if (['Bookmarks', 'History', 'Login Data'].some(f => fs.existsSync(path.join(dir, f)))) { found.push({ browser: name, profile: 'Standard', dir }); continue; }
+    // Opera stores directly in the folder, the others in Default / Profile N
+    if (['Bookmarks', 'History', 'Login Data'].some(f => fs.existsSync(path.join(dir, f)))) { found.push({ browser: name, profile: 'Default', dir }); continue; }
     let entries = [];
     try { entries = fs.readdirSync(dir); } catch {}
     for (const e of entries) {
       if (e !== 'Default' && !/^Profile \d+$/.test(e)) continue;
       const pdir = path.join(dir, e);
       if (['Bookmarks', 'History', 'Login Data', 'Login Data For Account'].some(f => fs.existsSync(path.join(pdir, f)))) {
-        let label = e === 'Default' ? 'Standard' : e;
+        let label = e === 'Default' ? 'Default' : e;
         try {
           const prefs = JSON.parse(fs.readFileSync(path.join(pdir, 'Preferences'), 'utf8'));
           if (prefs?.profile?.name) label = prefs.profile.name;
@@ -114,11 +114,11 @@ function readChromiumBookmarks(profileDir) {
   };
   const roots = data.roots || {};
   walk(roots.bookmark_bar, '');
-  walk(roots.other, 'Weitere');
+  walk(roots.other, 'Other');
   return out.filter(b => /^https?:/.test(b.url));
 }
 
-// Netscape-HTML (Export-Format aller Browser inkl. Firefox/Safari)
+// Netscape HTML (export format of all browsers incl. Firefox/Safari)
 function bookmarksFromHtml(html) {
   const out = []; const stack = [];
   const re = /<DT><H3[^>]*>([^<]*)<\/H3>|<\/DL>|<DT><A [^>]*HREF="([^"]+)"[^>]*>([^<]*)<\/A>/gi;
@@ -132,7 +132,7 @@ function bookmarksFromHtml(html) {
   return out;
 }
 
-// Kacheln der Neuer-Tab-Seite (Chrome/Brave/Edge speichern sie in Preferences -> custom_links)
+// New tab shortcuts (Chrome/Brave/Edge store them in Preferences -> custom_links)
 function readChromiumShortcuts(profileDir) {
   try {
     const prefs = JSON.parse(fs.readFileSync(path.join(profileDir, 'Preferences'), 'utf8'));
@@ -140,7 +140,7 @@ function readChromiumShortcuts(profileDir) {
     return list.filter(l => /^https?:/.test(l.url)).map(l => ({ title: String(l.title || '').replace(/^\(\d+\)\s*/, ''), url: l.url }));
   } catch { return []; }
 }
-// Hintergrund-Verlauf der Brave-Startseite (nur Farbe/Verlauf, keine Bilder)
+// Brave new tab background gradient (color/gradient only, no images)
 function readBraveBackground(profileDir) {
   try {
     const prefs = JSON.parse(fs.readFileSync(path.join(profileDir, 'Preferences'), 'utf8'));
@@ -150,8 +150,8 @@ function readBraveBackground(profileDir) {
   return '';
 }
 
-// ---------- Direkt-Import aus Chromium-Profilen ----------
-// SQLite-Dateien sind evtl. vom laufenden Browser geöffnet -> Kopie lesen
+// ---------- Direct import from Chromium profiles ----------
+// SQLite files may be open in the running browser -> read a copy
 function openCopy(file) {
   const { DatabaseSync } = require('node:sqlite');
   const tmp = path.join(os.tmpdir(), `kernel-import-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -164,7 +164,7 @@ function openCopy(file) {
 function userDataDirOf(profileDir) {
   return fs.existsSync(path.join(profileDir, 'Local State')) ? profileDir : path.dirname(profileDir);
 }
-// Windows DPAPI (nur für den angemeldeten Nutzer) über PowerShell; Daten laufen über stdin, nicht über die Kommandozeile
+// Windows DPAPI (current user only) via PowerShell; data goes through stdin, not the command line
 function dpapiUnprotect(buf) {
   return new Promise((resolve, reject) => {
     const ps = 'Add-Type -AssemblyName System.Security; $i=[Console]::In.ReadToEnd().Trim(); ' +
@@ -181,20 +181,20 @@ async function masterKey(userDataDir) {
   if (keyCache.has(userDataDir)) return keyCache.get(userDataDir);
   const ls = JSON.parse(fs.readFileSync(path.join(userDataDir, 'Local State'), 'utf8'));
   const enc = Buffer.from(ls?.os_crypt?.encrypted_key || '', 'base64');
-  if (enc.subarray(0, 5).toString() !== 'DPAPI') throw new Error('kein Schlüssel');
+  if (enc.subarray(0, 5).toString() !== 'DPAPI') throw new Error('no key');
   const key = await dpapiUnprotect(enc.subarray(5));
   keyCache.set(userDataDir, key);
   return key;
 }
 function decryptValue(buf, key) {
   const tag3 = buf.subarray(0, 3).toString('latin1');
-  if (tag3 !== 'v10' && tag3 !== 'v11') return null; // v20 = App-Bound, nicht lesbar
+  if (tag3 !== 'v10' && tag3 !== 'v11') return null; // v20 = app-bound, not readable
   const iv = buf.subarray(3, 15), data = buf.subarray(15, buf.length - 16), tag = buf.subarray(buf.length - 16);
   const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
   d.setAuthTag(tag);
   return Buffer.concat([d.update(data), d.final()]).toString('utf8');
 }
-// Chrome speichert Passwörter lokal ("Login Data") und fürs Google-Konto ("Login Data For Account")
+// Chrome stores passwords locally ("Login Data") and for the Google account ("Login Data For Account")
 const LOGIN_FILES = ['Login Data', 'Login Data For Account'];
 async function readChromiumPasswords(profileDir) {
   const files = LOGIN_FILES.map(f => path.join(profileDir, f)).filter(f => fs.existsSync(f));
@@ -234,7 +234,7 @@ function countChromiumHistory(profileDir) {
   try { const { db, done } = openCopy(file); try { return Math.min(5000, db.prepare('SELECT COUNT(*) n FROM urls WHERE hidden = 0').get().n); } finally { done(); } }
   catch { return 0; }
 }
-// Verlauf: Chrome-Zeit = Mikrosekunden seit 1601
+// History: Chrome time = microseconds since 1601
 function readChromiumHistory(profileDir, limit = 5000) {
   const file = path.join(profileDir, 'History');
   if (!fs.existsSync(file)) return [];

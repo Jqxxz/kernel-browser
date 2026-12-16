@@ -1,4 +1,4 @@
-// Brücke für die Browser-Oberfläche (Tabs, Adressleiste, Panels)
+// Bridge for the browser UI (tabs, address bar, panels)
 const { contextBridge, ipcRenderer } = require('electron');
 const CHANNELS = ['tabs', 'settings', 'bookmarks', 'download', 'downloads-reset', 'toggle-panel', 'focus-address', 'find-open',
   'find-result', 'fullscreen', 'window-fullscreen', 'media-changed', 'toast'];

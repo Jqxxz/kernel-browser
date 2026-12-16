@@ -1,13 +1,13 @@
-// Schneller Downloader: teilt Dateien in mehrere Abschnitte (HTTP Range) und lädt
-// sie parallel über die Browser-Session (Cookies/Login bleiben erhalten).
-// Fällt automatisch auf Chromiums normalen Download zurück, wenn der Server keine Ranges kann.
+// Fast downloader: splits files into several parts (HTTP Range) and downloads
+// them in parallel through the browser session (cookies/login are kept).
+// Falls back to Chromium's normal download when the server doesn't support ranges.
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
 
-const MIN_SPLIT_SIZE = 4 * 1024 * 1024; // unter 4 MB lohnt sich Aufteilen nicht
+const MIN_SPLIT_SIZE = 4 * 1024 * 1024; // splitting isn't worth it below 4 MB
 
 function sanitize(name) {
   return (name || 'download').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/\s+$/, '').slice(0, 200) || 'download';
@@ -58,7 +58,7 @@ class Downloader extends EventEmitter {
 
   _emit(i) { this.emit('update', this._public(i)); }
 
-  // Prüft, ob der Server Teil-Downloads kann. Liefert {size, name} oder null.
+  // Checks whether the server supports partial downloads. Returns {size, name} or null.
   async probe(ses, url, referrer) {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 8000);
@@ -74,8 +74,8 @@ class Downloader extends EventEmitter {
     finally { clearTimeout(t); }
   }
 
-  // Wird von main.js aus 'will-download' aufgerufen (savePath ist dort bereits synchron gesetzt).
-  // Entscheidet: selbst parallel laden oder Chromium weitermachen lassen.
+  // Called from main.js on 'will-download' (savePath is already set synchronously there).
+  // Decides: download in parallel ourselves or let Chromium continue.
   async handleChromiumItem(ses, item, referrer, savePath) {
     const s = this.getSettings();
     const url = item.getURL();
@@ -126,7 +126,7 @@ class Downloader extends EventEmitter {
     }
   }
 
-  // Direkter Download einer URL (z. B. aus dem Medien-Panel)
+  // Direct download of a URL (e.g. from the media panel)
   async download(ses, url, { filename, saveDir, referrer } = {}) {
     const s = this.getSettings();
     if (s.fastDownloads) {
@@ -138,7 +138,7 @@ class Downloader extends EventEmitter {
     return this.startSingle(ses, { url, filename, saveDir, referrer });
   }
 
-  // Einfacher Stream-Download (für kleine Dateien / ohne Range-Support)
+  // Simple stream download (for small files / without range support)
   async startSingle(ses, { url, filename, saveDir, referrer }) {
     const id = crypto.randomUUID();
     const i = { id, url, filename: filename || 'download', savePath: '', total: 0, received: 0, state: 'progressing', speed: 0,
@@ -172,7 +172,7 @@ class Downloader extends EventEmitter {
     return id;
   }
 
-  // Parallel-Download in Abschnitten
+  // Parallel download in parts
   startSegmented(ses, { url, size, filename, saveDir, referrer, savePath }) {
     const s = this.getSettings();
     const conns = Math.max(1, Math.min(32, Number(s.downloadConnections) || 8));
@@ -229,7 +229,7 @@ class Downloader extends EventEmitter {
           headers: { Range: `bytes=${p.pos}-${p.end}`, ...(i._referrer ? { Referer: i._referrer } : {}) },
           signal: ctrl.signal,
         });
-        if (res.status !== 206) throw new Error('Server lieferte HTTP ' + res.status + ' statt 206');
+        if (res.status !== 206) throw new Error('Server returned HTTP ' + res.status + ' instead of 206');
         for await (const chunk of res.body) {
           const buf = Buffer.from(chunk);
           const len = Math.min(buf.length, p.end - p.pos + 1);
@@ -241,7 +241,7 @@ class Downloader extends EventEmitter {
       } catch (e) {
         if (i.state !== 'progressing') throw e;
         if (++attempts > 5) throw e;
-        await new Promise(r => setTimeout(r, 600 * attempts)); // kurz warten, dann ab letzter Position weiter
+        await new Promise(r => setTimeout(r, 600 * attempts)); // wait briefly, then continue from the last position
       }
     }
   }

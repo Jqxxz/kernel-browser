@@ -1,5 +1,5 @@
-// Medien-Erkennung: sammelt pro Tab alle Videos, Audios und Bilder, die die Seite lädt.
-// Für Streaming-Seiten (YouTube, X, TikTok, HLS/m3u8 ...) wird yt-dlp benutzt.
+// Media detection: collects all videos, audio and images a page loads, per tab.
+// For streaming sites (YouTube, X, TikTok, HLS/m3u8 ...) yt-dlp is used.
 const { app, net, webContents } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -12,7 +12,7 @@ const SEGMENT = /\.(ts|m4s|m4a\?.*range=|aac)(\?|$)|video\/mp2t|\/range\/|[?&]ra
 const VIDEO_EXT = /\.(mp4|webm|mkv|mov|m4v|avi|flv|ogv)(\?|$)/i;
 const AUDIO_EXT = /\.(mp3|m4a|ogg|opus|wav|flac)(\?|$)/i;
 const IMAGE_EXT = /\.(jpe?g|png|gif|webp|avif|bmp|svg)(\?|$)/i;
-// Seiten, bei denen yt-dlp deutlich besser ist als direktes Laden
+// sites where yt-dlp works much better than a direct download
 const YTDLP_SITES = /(^|\.)(youtube\.com|youtu\.be|twitter\.com|x\.com|tiktok\.com|instagram\.com|facebook\.com|twitch\.tv|vimeo\.com|reddit\.com|dailymotion\.com|soundcloud\.com|bilibili\.com|streamable\.com|kick\.com|pinterest\.\w+)$/i;
 
 function header(headers, name) {
@@ -29,7 +29,7 @@ class MediaSniffer {
     this.listeners = new Set();
   }
 
-  // Netzwerk-Suche nur, wenn eingeschaltet (Einstellung oder Medien-Fenster offen). Aus = gar kein Hook, null Aufwand.
+  // Network search only when enabled (setting or media panel open). Off = no hook at all, zero cost.
   attach(ses) {
     this.sessions = this.sessions || new Set();
     this.sessions.add(ses);
@@ -46,11 +46,11 @@ class MediaSniffer {
       if (!d.webContentsId) return;
       if (d.resourceType === 'mainFrame') return;
       const wc = webContents.fromId(d.webContentsId);
-      if (!wc || !/^https?:/.test(wc.getURL())) return; // nicht für interne Seiten / Browser-Oberfläche
+      if (!wc || !/^https?:/.test(wc.getURL())) return; // not for internal pages / browser UI
       const mime = header(d.responseHeaders, 'content-type').split(';')[0].trim().toLowerCase();
       const url = d.url;
       if (SEGMENT.test(url) || mime === 'video/mp2t') return;
-      if (/googlevideo\.com\/videoplayback/.test(url)) return; // YouTube-Stücke -> yt-dlp
+      if (/googlevideo\.com\/videoplayback/.test(url)) return; // YouTube segments -> yt-dlp
       let type = null;
       if (STREAM_MIME.test(mime) || /\.m3u8(\?|$)/i.test(url)) type = 'stream';
       else if (mime.startsWith('video/') || VIDEO_EXT.test(url)) type = 'video';
@@ -77,12 +77,12 @@ class MediaSniffer {
     this._notify(tabId);
   }
 
-  // Elemente, die das Content-Script im DOM gefunden hat (img/video/source)
+  // elements the content script found in the DOM (img/video/source)
   addFromDom(tabId, items) {
     for (const it of items || []) {
       if (!it || typeof it.url !== 'string') continue;
       if (it.type === 'image' && it.w && it.h && it.w * it.h < 120 * 120) continue;
-      if (it.type === 'image' && /\.svg(\?|$)/i.test(it.url)) continue; // Logos/Icons
+      if (it.type === 'image' && /\.svg(\?|$)/i.test(it.url)) continue; // logos/icons
       this.add(tabId, { url: it.url, type: it.type, mime: '', size: 0, source: 'page', w: it.w, h: it.h, poster: it.poster });
     }
   }
@@ -133,17 +133,17 @@ class MediaSniffer {
     const url = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${file}`;
     fs.mkdirSync(this.binDir(), { recursive: true });
     const res = await net.fetch(url);
-    if (!res.ok) throw new Error('Download fehlgeschlagen: HTTP ' + res.status);
+    if (!res.ok) throw new Error('Download failed: HTTP ' + res.status);
     const buf = Buffer.from(await res.arrayBuffer());
     const dest = path.join(this.binDir(), file);
     fs.writeFileSync(dest, buf, { mode: 0o755 });
     return dest;
   }
 
-  // Lädt eine Seite/URL mit yt-dlp und meldet den Fortschritt im Download-Panel.
+  // Downloads a page/URL with yt-dlp and reports progress in the downloads panel.
   ytDlpDownload(pageUrl, { saveDir, audioOnly = false, referrer = '' } = {}) {
     const bin = this.findTool('yt-dlp');
-    if (!bin) throw new Error('yt-dlp ist nicht installiert. In Einstellungen → Medien installieren.');
+    if (!bin) throw new Error('yt-dlp is not installed. Install it in Settings → Downloads & media.');
     const ffmpeg = this.findTool('ffmpeg');
     const args = ['--newline', '--no-playlist', '--no-mtime', '-P', saveDir, '-o', '%(title).150B [%(id)s].%(ext)s',
       '--progress-template', 'download:KERN %(progress.downloaded_bytes)s %(progress.total_bytes|progress.total_bytes_estimate|0)s %(progress.speed|0)s',
@@ -159,7 +159,7 @@ class MediaSniffer {
     args.push(pageUrl);
 
     const id = crypto.randomUUID();
-    const i = { id, url: pageUrl, filename: 'Wird vorbereitet …', savePath: '', total: 0, received: 0, state: 'progressing',
+    const i = { id, url: pageUrl, filename: 'Preparing …', savePath: '', total: 0, received: 0, state: 'progressing',
       speed: 0, connections: 1, started: Date.now(), engine: 'yt-dlp', error: '' };
     const proc = spawn(bin, args, { windowsHide: true });
     i._proc = proc;
@@ -187,7 +187,7 @@ class MediaSniffer {
       if (outBuf) onLine(outBuf);
       if (i.state === 'cancelled') return emit();
       if (code === 0) { i.state = 'completed'; i.received = i.total || i.received; this.downloader.emit('completed', this.downloader._public(i)); }
-      else { i.state = 'failed'; i.error = (errBuf.match(/ERROR:.*$/m) || [errBuf.trim().split('\n').pop() || 'yt-dlp Fehler ' + code])[0]; }
+      else { i.state = 'failed'; i.error = (errBuf.match(/ERROR:.*$/m) || [errBuf.trim().split('\n').pop() || 'yt-dlp error ' + code])[0]; }
       i.speed = 0; emit();
     });
     proc.on('error', (e) => { i.state = 'failed'; i.error = e.message; emit(); });

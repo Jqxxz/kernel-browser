@@ -1,6 +1,6 @@
-// Läuft in jedem Tab (isoliert von der Seite). Zwei Aufgaben:
-// 1) Interne kernel://-Seiten bekommen ihre API.
-// 2) Normale Seiten: Passwörter merken/ausfüllen und Medien im DOM finden.
+// Runs in every tab (isolated from the page). Two jobs:
+// 1) Internal kernel:// pages get their API.
+// 2) Normal pages: save/fill passwords and find media in the DOM.
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (location.protocol === 'kernel:') {
@@ -9,14 +9,14 @@ if (location.protocol === 'kernel:') {
     onSettings: (fn) => ipcRenderer.on('settings', (_e, s) => fn(s)),
   });
 } else if (/^https?:$/.test(location.protocol)) {
-  // Passkeys: Seiten wie Google fragen beim Laden automatisch nach einem Passkey -> unter Windows springt jedes Mal
-  // das Fenster "Hauptschlüssel auswählen" auf. Kernel erlaubt die Passkey-Abfrage nur direkt nach einem Klick des Nutzers.
+  // Passkeys: sites like Google ask for a passkey automatically on load -> on Windows the
+  // "Choose a passkey" window pops up every time. Kernel only allows passkey requests right after a user click.
   try {
     contextBridge.executeInMainWorld({ func: () => {
       const C = window.CredentialsContainer, P = window.PublicKeyCredential;
       if (!C || !P) return;
       const log = []; Object.defineProperty(window, '__kpkLog', { value: log });
-      // Zeitpunkt des letzten echten Klicks/Tastendrucks (Webseiten können isTrusted nicht fälschen)
+      // time of the last real click/key press (web pages can't fake isTrusted)
       let lastInput = -1e9;
       const mark = (e) => { if (e.isTrusted) lastInput = performance.now(); };
       window.addEventListener('pointerdown', mark, true);
@@ -24,11 +24,11 @@ if (location.protocol === 'kernel:') {
       const origGet = C.prototype.get;
       Object.defineProperty(C.prototype, 'get', { configurable: true, writable: true, value: function get(o) {
         if (o && o.publicKey) {
-          if (o.mediation === 'conditional') { // stilles Vorschlagen im Eingabefeld: hier nicht möglich -> einfach nie antworten
+          if (o.mediation === 'conditional') { // silent autofill suggestion in the input: not possible here -> just never answer
             log.push('conditional');
             return new Promise((_, rej) => { const sg = o.signal; if (sg) sg.addEventListener('abort', () => rej(sg.reason || new DOMException('Aborted', 'AbortError')), { once: true }); });
           }
-          // nur direkt nach einem Klick (z. B. "Passkey verwenden"); automatische Abfragen -> ablehnen wie "Abbrechen"
+          // only right after a click (e.g. "Use passkey"); automatic requests -> reject like "Cancel"
           if (performance.now() - lastInput > 1000 || !navigator.userActivation || !navigator.userActivation.isActive) {
             log.push('auto-blocked');
             return Promise.reject(new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'));
@@ -40,14 +40,14 @@ if (location.protocol === 'kernel:') {
       if (typeof P.isConditionalMediationAvailable === 'function') P.isConditionalMediationAvailable = () => Promise.resolve(false);
     } });
   } catch {}
-  // ---------------- Passwörter ----------------
+  // ---------------- Passwords ----------------
   const visible = (el) => !!(el && el.offsetParent !== null && !el.disabled && el.type !== 'hidden');
   const pwFields = (root = document) => [...root.querySelectorAll('input[type="password"]')].filter(visible);
 
   function userFieldFor(pw) {
     const scope = pw.form || document;
     const inputs = [...scope.querySelectorAll('input')].filter(i => visible(i) && /^(text|email|tel|)$/.test(i.type || 'text'));
-    // letztes Textfeld VOR dem Passwortfeld
+    // last text field BEFORE the password field
     let best = null;
     for (const i of inputs) if (i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) best = i;
     if (best) return best;
@@ -63,11 +63,11 @@ if (location.protocol === 'kernel:') {
   }, true);
 
   function capture(root) {
-    if (!document.querySelector('input[type="password"]')) return; // billig: kein Layout ohne Passwortfeld
+    if (!document.querySelector('input[type="password"]')) return; // cheap: no layout work without a password field
     const pw = pwFields(root).find(p => p.value);
     if (!pw) return;
     const all = pwFields(pw.form || document).filter(p => p.value);
-    // Registrierung/Passwort ändern: das letzte (neue) Passwort nehmen
+    // sign-up/change password: take the last (new) password
     const password = all.length > 1 ? all[all.length - 1].value : pw.value;
     const user = userFieldFor(pw);
     ipcRenderer.send('web:pw-submit', { username: (user && user.value) || lastUser || '', password });
@@ -81,7 +81,7 @@ if (location.protocol === 'kernel:') {
     if (e.key === 'Enter' && e.target instanceof HTMLInputElement && (e.target.type === 'password' || e.target.form?.querySelector('input[type="password"]'))) capture(e.target.form || document);
   }, true);
 
-  // Wert so setzen, dass auch React/Vue/Angular es mitbekommen
+  // set the value so React/Vue/Angular notice it too
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
   function fill(el, value) {
     if (!el) return;
@@ -95,7 +95,7 @@ if (location.protocol === 'kernel:') {
     const u = document.querySelector('input[autocomplete~="username"], input[type="email"], input[name*="user" i], input[name*="login" i], input[id*="user" i], input[name="identifier"]');
     return u && visible(u) && /^(text|email|tel|)$/.test(u.type || 'text') ? u : null;
   };
-  // Absenden wie ein Mensch: Anmelde-Knopf im Formular, sonst requestSubmit, sonst Enter
+  // submit like a human: sign-in button in the form, else requestSubmit, else Enter
   function submit(field) {
     const scope = field.form || field.closest('form, [role="form"], main, body') || document;
     const btns = [...scope.querySelectorAll('button, input[type="submit"], [role="button"]')].filter(visible);
@@ -114,14 +114,14 @@ if (location.protocol === 'kernel:') {
       if (doSubmit) setTimeout(() => submit(pw), 120);
       return;
     }
-    const u = userOnlyField();   // mehrstufig (Google, Microsoft ...): erst Benutzername, Passwort-Seite folgt
+    const u = userOnlyField();   // multi-step (Google, Microsoft ...): username first, password page follows
     if (u) {
       fill(u, c.username);
       if (doSubmit) { ipcRenderer.send('web:pw-chosen', c.username); setTimeout(() => submit(u), 120); }
     }
   }
 
-  // ---------- Anmelde-Popup oben rechts (eigenes, abgeschottetes Shadow-DOM) ----------
+  // ---------- Sign-in popup top right (own, sealed shadow DOM) ----------
   let popup = null, info = null, closedHere = false, autoDone = false;
   const CSS = `
     :host { all: initial; }
@@ -158,8 +158,8 @@ if (location.protocol === 'kernel:') {
     const box = document.createElement('div'); box.className = 'box';
     const hd = document.createElement('div'); hd.className = 'hd';
     const k = document.createElement('div'); k.className = 'k'; k.textContent = 'K';
-    const t = document.createElement('div'); t.className = 't'; t.textContent = 'Anmelden bei ' + info.host;
-    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'Schließen';
+    const t = document.createElement('div'); t.className = 't'; t.textContent = 'Sign in to ' + info.host;
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'Close';
     x.addEventListener('click', (e) => { if (e.isTrusted) closePopup(true); });
     hd.append(k, t, x);
     const list = document.createElement('div'); list.className = 'list';
@@ -167,12 +167,12 @@ if (location.protocol === 'kernel:') {
       const row = document.createElement('div'); row.className = 'acc'; row.tabIndex = 0;
       const av = document.createElement('div'); av.className = 'av'; av.textContent = (c.username || '?')[0].toUpperCase();
       const who = document.createElement('div'); who.className = 'who';
-      const u = document.createElement('div'); u.className = 'u'; u.textContent = c.username || '(ohne Benutzername)';
+      const u = document.createElement('div'); u.className = 'u'; u.textContent = c.username || '(no username)';
       const d = document.createElement('div'); d.className = 'd'; d.textContent = '••••••••';
       who.append(u, d);
-      const f = document.createElement('button'); f.className = 'fill'; f.textContent = 'Ausfüllen'; f.title = 'Nur ausfüllen, nicht absenden';
-      const go = document.createElement('button'); go.className = 'go'; go.textContent = 'Anmelden';
-      // nur echte Klicks des Nutzers – die Webseite selbst kann das nicht auslösen
+      const f = document.createElement('button'); f.className = 'fill'; f.textContent = 'Fill'; f.title = 'Fill in only, do not submit';
+      const go = document.createElement('button'); go.className = 'go'; go.textContent = 'Sign in';
+      // only real user clicks – the web page itself can't trigger this
       f.addEventListener('click', (e) => { if (!e.isTrusted) return; e.stopPropagation(); closePopup(false); login(c, false); });
       go.addEventListener('click', (e) => { if (!e.isTrusted) return; e.stopPropagation(); closePopup(false); login(c, true); });
       row.addEventListener('click', (e) => { if (!e.isTrusted) return; closePopup(false); login(c, true); });
@@ -190,7 +190,7 @@ if (location.protocol === 'kernel:') {
     if (!hasPw && !userOnlyField()) { closePopup(false); return; }
     if (!info) info = await ipcRenderer.invoke('web:pw-query');
     if (!info || !info.creds.length) return;
-    // zweiter Schritt eines Logins, den der Nutzer gerade gestartet hat: Passwort direkt eintragen und absenden
+    // second step of a login the user just started: fill in the password and submit
     if (info.auto !== null && hasPw && !autoDone) {
       const c = info.creds.find(x => x.username === info.auto) || (info.creds.length === 1 ? info.creds[0] : null);
       if (c) { autoDone = true; ipcRenderer.send('web:pw-auto-used'); login(c, true); return; }
@@ -199,7 +199,7 @@ if (location.protocol === 'kernel:') {
     showPopup();
   }
 
-  // ---------------- Medien im DOM ----------------
+  // ---------------- Media in the DOM ----------------
   const sent = new Set();
   function abs(u) { try { return new URL(u, location.href).href; } catch { return ''; } }
   function biggestSrcset(srcset) {
@@ -234,14 +234,14 @@ if (location.protocol === 'kernel:') {
     if (out.length) ipcRenderer.send('web:media', out);
   }
 
-  // Leichtgewichtig: kein Dauer-Beobachter. Autofill läuft beim Laden, kurz danach (für SPAs)
-  // und wenn ein Login-Feld fokussiert wird. Medien werden nur beim Laden, beim Abspielen
-  // und auf Anfrage (Medien-Panel geöffnet) gesammelt.
+  // Lightweight: no permanent observer. The sign-in check runs on load, shortly after (for SPAs)
+  // and when a login field gets focus. Media is only collected on load, on play
+  // and on request (media panel opened).
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 50));
-  // Medien nur automatisch suchen, wenn das in Kernel eingeschaltet ist (sonst nur auf Anfrage aus dem Medien-Fenster)
+  // only search for media automatically if enabled in Kernel (otherwise only on request from the media panel)
   let mediaAuto = false;
-  // Sofort-Links (Turbo): Chromium lädt einen Link schon, während der Mauszeiger darauf ruht (Speculation Rules).
-  // Klick -> Seite ist meist schon fertig. Abmelde-/Lösch-/Download-Links werden nie vorgeladen.
+  // Instant links (Turbo): Chromium already loads a link while the pointer rests on it (Speculation Rules).
+  // Click -> the page is usually ready. Logout/delete/download links are never preloaded.
   const NO = ['/*logout*', '/*logoff*', '/*signout*', '/*sign-out*', '/*sign_out*', '/*abmelden*', '/*ausloggen*', '/*delete*', '/*remove*',
     '/*unsubscribe*', '/*cart*', '/*checkout*', '/*warenkorb*', '/*download*', '/*.zip', '/*.exe', '/*.pdf'];
   function instantLinks() {
