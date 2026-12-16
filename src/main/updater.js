@@ -2,6 +2,8 @@
 // und startet Kernel neu. Quelle steht in package.json -> "kernelUpdate": { "repo": "besitzer/repo", "asset": "Kernel-win-x64.zip" }.
 const { app } = require('electron');
 const fs = require('fs');
+// original-fs: behandelt app.asar im Update-Ordner als normale Datei (sonst schlägt Löschen/Prüfen fehl)
+const ofs = require('original-fs');
 const path = require('path');
 const os = require('os');
 const { execFile, spawn } = require('child_process');
@@ -40,8 +42,8 @@ async function install(info, onProgress) {
   busy = true;
   try {
     const work = path.join(os.tmpdir(), 'kernel-update');
-    fs.rmSync(work, { recursive: true, force: true });
-    fs.mkdirSync(work, { recursive: true });
+    ofs.rmSync(work, { recursive: true, force: true });
+    ofs.mkdirSync(work, { recursive: true });
     const zip = path.join(work, 'update.zip');
     const res = await globalThis.fetch(info.url, { redirect: 'follow', signal: AbortSignal.timeout(15 * 60000) });
     if (!res.ok) throw new Error('Download fehlgeschlagen (' + res.status + ')');
@@ -55,8 +57,8 @@ async function install(info, onProgress) {
       `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dest}' -Force`], { windowsHide: true, timeout: 10 * 60000 }, e => e ? rej(new Error('Entpacken fehlgeschlagen')) : res2()));
     // ZIP darf die App direkt oder in einem Unterordner enthalten
     let src = dest;
-    if (!fs.existsSync(path.join(src, 'Kernel.exe'))) { const sub = fs.readdirSync(dest).map(d => path.join(dest, d)).find(d => fs.existsSync(path.join(d, 'Kernel.exe'))); if (sub) src = sub; }
-    if (!fs.existsSync(path.join(src, 'Kernel.exe'))) throw new Error('Update-Datei enthält kein Kernel.exe');
+    if (!ofs.existsSync(path.join(src, 'Kernel.exe'))) { const sub = ofs.readdirSync(dest).map(d => path.join(dest, d)).find(d => ofs.existsSync(path.join(d, 'Kernel.exe'))); if (sub) src = sub; }
+    if (!ofs.existsSync(path.join(src, 'Kernel.exe'))) throw new Error('Update-Datei enthält kein Kernel.exe');
     const target = path.dirname(process.execPath);
     // kleines Skript: warten bis Kernel zu ist, Dateien ersetzen, Kernel neu starten
     const script = path.join(work, 'apply.cmd');
