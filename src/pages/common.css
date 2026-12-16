@@ -1,0 +1,30 @@
+:root { --accent:#3b6ea5; --radius:6px; --bg:#f7f8fa; --panel:#ffffff; --field:#ffffff; --border:#d9dce1; --text:#1f2328; --muted:#5f6670;
+  --hover:rgba(0,0,0,.05); --danger:#b3261e; --ok:#2e7d4f; --font:14px; }
+:root[data-theme="dark"] { --bg:#121216; --panel:#1b1b20; --field:#111114; --border:#2c2c33; --text:#ececf1; --muted:#9b9ba7;
+  --hover:rgba(255,255,255,.06); --danger:#f2867c; --ok:#7cc79a; }
+* { box-sizing: border-box; }
+html, body { margin:0; background:var(--bg); color:var(--text); font: var(--font)/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+a { color: var(--accent); }
+button, input, select, textarea { font: inherit; color: inherit; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+h2 { font-size: 16px; font-weight: 600; margin: 28px 0 10px; }
+h3 { font-size: 14px; font-weight: 600; margin: 18px 0 6px; }
+p { margin: 6px 0; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.btn { height: 32px; padding: 0 14px; border:1px solid var(--border); border-radius: var(--radius); background: var(--field); cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color:#fff; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { color: var(--danger); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 13px; }
+input[type=text], input[type=search], input[type=url], input[type=password], input[type=number], select, textarea {
+  height: 32px; padding: 0 10px; border:1px solid var(--border); border-radius: var(--radius); background: var(--field); outline: 0; }
+textarea { height: auto; padding: 8px 10px; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.card { background: var(--panel); border:1px solid var(--border); border-radius: calc(var(--radius) + 2px); }
+.row { display:flex; align-items:center; gap: 8px; }
+.grow { flex: 1; }
+[hidden] { display: none !important; }
+.ico { width: 16px; height: 16px; flex: none; }

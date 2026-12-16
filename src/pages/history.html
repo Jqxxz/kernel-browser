@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'">
+<title>Verlauf</title>
+<link rel="stylesheet" href="kernel://history/common.css">
+<style>
+  main { max-width: 860px; margin: 0 auto; padding: 28px 32px 60px; }
+  .top { display:flex; gap: 10px; align-items:center; margin: 14px 0; }
+  .day { margin: 22px 0 6px; font-weight: 600; color: var(--muted); font-size: 13px; }
+  .item { display:flex; gap: 14px; align-items:center; padding: 7px 14px; }
+  .item + .item { border-top: 1px solid var(--border); }
+  .item time { color: var(--muted); font-variant-numeric: tabular-nums; width: 44px; flex:none; font-size: 13px; }
+  .item a { flex:1; min-width:0; color: var(--text); text-decoration:none; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .item a:hover { text-decoration: underline; }
+  .item .h { color: var(--muted); font-size: 12.5px; flex: none; max-width: 200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .item button { border:0; background:none; color: var(--muted); cursor:pointer; border-radius: 4px; width: 26px; height: 24px; }
+  .item button:hover { background: var(--hover); color: var(--danger); }
+</style></head>
+<body><main>
+  <h1>Verlauf</h1>
+  <div class="top"><input type="search" id="q" placeholder="Verlauf durchsuchen" style="flex:1"><button class="btn danger" id="clear">Gesamten Verlauf löschen</button></div>
+  <div id="list"></div>
+</main>
+<script src="kernel://history/theme.js"></script>
+<script src="kernel://history/history.js"></script>
+</body></html>

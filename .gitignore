@@ -1,0 +1,7 @@
+node_modules/
+dist/
+_snap/
+shots/
+*.log
+*.tmp
+.claude/

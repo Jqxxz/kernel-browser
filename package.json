@@ -1,0 +1,50 @@
+{
+  "name": "kernel-browser",
+  "productName": "Kernel",
+  "version": "0.2.0",
+  "description": "Kernel - ein schlichter, schneller Chromium-Browser",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win dir"
+  },
+  "build": {
+    "appId": "app.kern.browser",
+    "productName": "Kernel",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": "dir",
+      "icon": "build/icon.ico"
+    },
+    "electronLanguages": [
+      "de",
+      "en-US"
+    ],
+    "asar": true,
+    "compression": "store"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "electron-chrome-extensions": "^4.10.0"
+  },
+  "kernelUpdate": {
+    "repo": "Jqxxz/kernel-browser",
+    "asset": "Kernel-win-x64.zip"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jqxxz/kernel-browser.git"
+  }
+}

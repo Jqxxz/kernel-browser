@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Seite nicht erreichbar</title>
+<link rel="stylesheet" href="kernel://error/common.css">
+<style> body { display:flex; justify-content:center; padding-top: 18vh; } main { max-width: 560px; padding: 0 24px; } code { color: var(--muted); } </style>
+</head><body><main>
+  <h1>Diese Seite ist nicht erreichbar</h1>
+  <p id="host" class="muted"></p>
+  <p>Prüfe die Adresse und deine Internetverbindung.</p>
+  <p><code id="code"></code></p>
+  <p style="margin-top:22px"><button class="btn primary" id="retry">Erneut versuchen</button></p>
+</main>
+<script src="kernel://error/theme.js"></script>
+<script src="kernel://error/error.js"></script>
+</body></html>

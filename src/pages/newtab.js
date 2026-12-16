@@ -1,0 +1,295 @@
+// Neuer Tab: Uhr, eigene Kacheln, Hintergrund-Galerie
+const $ = (s) => document.querySelector(s);
+let S = {};
+let tiles = [];       // [{id,title,url}]
+let favicons = {};
+let editing = null;
+let cat = 'Beliebt';
+
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+
+// ---------------- Uhr ----------------
+const fmtTime = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const fmtDate = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+function tick() {
+  const d = new Date();
+  $('#time').textContent = fmtTime.format(d);
+  $('#date').textContent = fmtDate.format(d);
+  clearTimeout(tick.t); tick.t = setTimeout(tick, 60000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 20);
+}
+
+// ---------------- Hintergrund ----------------
+function applyBg() {
+  const v = S.newTabBackground || '#000000';
+  const bg = $('#bg');
+  const image = v === 'image';
+  bg.style.backgroundImage = image ? `url("kernel://newtab/bg?${S.newTabBgStamp || ''}")` : 'none';
+  bg.style.backgroundColor = image ? '#000' : v;
+  $('#dim').style.opacity = image ? (S.newTabDim ?? 25) / 100 : 0;
+  $('#credit').textContent = image && S.newTabWallpaper ? 'Bild: wallhaven.cc/w/' + S.newTabWallpaper : '';
+  $('#dim-range').value = S.newTabDim ?? 25; $('#dim-val').textContent = (S.newTabDim ?? 25) + ' %';
+  markSelected();
+}
+function markSelected() {
+  for (const b of document.querySelectorAll('.wp')) {
+    const on = b.dataset.color ? S.newTabBackground === b.dataset.color
+      : b.dataset.id ? S.newTabBackground === 'image' && S.newTabWallpaper === b.dataset.id
+      : S.newTabBackground === 'image' && !S.newTabWallpaper;
+    b.classList.toggle('on', on);
+  }
+}
+// ---------- Galerie (wallhaven.cc) ----------
+let whCats = [], whPage = 1, whLast = 1, whQuery = '', whSeq = 0;
+async function renderCats() {
+  if (!whCats.length) whCats = await kern.call('wallhaven-cats').catch(() => []);
+  const box = $('#cats'); box.innerHTML = '';
+  for (const c of [...whCats, 'Farben']) {
+    const b = document.createElement('button');
+    b.textContent = c; b.classList.toggle('on', !whQuery && c === cat);
+    b.onclick = () => { cat = c; whQuery = ''; $('#wh-q').value = ''; renderCats(); renderGallery(); };
+    box.appendChild(b);
+  }
+}
+function wpButton(it) {
+  const b = document.createElement('button');
+  b.className = 'wp'; b.dataset.id = it.id; b.title = it.res;
+  b.style.backgroundColor = it.colors || '#1a1a1f';
+  b.style.backgroundImage = `url("${it.thumb}")`;
+  b.innerHTML = `<span>${it.res}</span>`;
+  b.onclick = async () => {
+    if (b.classList.contains('loading')) return;
+    b.classList.add('loading');
+    try { await kern.call('set-wallpaper', { id: it.id, full: it.full }); }
+    catch { b.querySelector('span').textContent = 'Laden fehlgeschlagen'; }
+    b.classList.remove('loading');
+  };
+  return b;
+}
+async function renderGallery(more = false) {
+  const g = $('#gallery');
+  const seq = ++whSeq;
+  if (!more) { g.innerHTML = ''; g.scrollTop = 0; whPage = 1; }
+  g.querySelector('.more-btn')?.remove();
+  if (!whQuery && cat === 'Farben') {
+    for (const [name, c] of WP_COLORS) {
+      const b = document.createElement('button');
+      b.className = 'wp color'; b.dataset.color = c; b.style.background = c; b.style.boxShadow = 'inset 0 0 0 1px rgba(255,255,255,.1)';
+      b.innerHTML = `<span>${name}</span>`;
+      b.onclick = () => kern.call('set', { newTabBackground: c });
+      g.appendChild(b);
+    }
+    if (S.newTabBgStamp && !S.newTabWallpaper) {
+      const b = document.createElement('button');
+      b.className = 'wp'; b.style.backgroundImage = `url("kernel://newtab/bg?${S.newTabBgStamp}")`;
+      b.innerHTML = '<span>Eigenes Bild</span>';
+      b.onclick = () => kern.call('set', { newTabBackground: 'image' });
+      g.appendChild(b);
+    }
+    markSelected();
+    return;
+  }
+  const note = document.createElement('p'); note.className = 'gal-note'; note.textContent = 'Lädt …';
+  g.appendChild(note);
+  try {
+    const r = await kern.call('wallhaven', cat, whQuery, whPage);
+    if (seq !== whSeq) return;
+    note.remove();
+    whLast = r.last;
+    if (!r.items.length && !more) { note.textContent = 'Nichts gefunden.'; g.appendChild(note); return; }
+    for (const it of r.items) g.appendChild(wpButton(it));
+    if (whPage < whLast) {
+      const m = document.createElement('button');
+      m.className = 'btn sm more-btn'; m.textContent = 'Mehr laden';
+      m.onclick = () => { whPage++; renderGallery(true); };
+      g.appendChild(m);
+    }
+    markSelected();
+  } catch (e) {
+    if (seq !== whSeq) return;
+    note.textContent = 'Wallhaven ist gerade nicht erreichbar.';
+  }
+}
+$('#wh-search').addEventListener('submit', (e) => {
+  e.preventDefault();
+  whQuery = $('#wh-q').value.trim();
+  renderCats(); renderGallery();
+});
+function openDrawer() { $('#drawer').hidden = false; $('#cust').hidden = true; renderCats(); renderGallery(); }
+$('#wp-btn').onclick = (e) => { e.stopPropagation(); if ($('#drawer').hidden) openDrawer(); else $('#drawer').hidden = true; };
+$('#drawer-close').onclick = () => { $('#drawer').hidden = true; };
+$('#bg-image').onclick = () => kern.call('pick-background');
+$('#dim-range').oninput = (e) => { $('#dim').style.opacity = e.target.value / 100; $('#dim-val').textContent = e.target.value + ' %'; };
+$('#dim-range').onchange = (e) => kern.call('set', { newTabDim: Number(e.target.value) });
+
+// ---------------- Kacheln ----------------
+function iconChain(url) {
+  const h = hostOf(url);
+  let origin = ''; try { origin = new URL(url).origin; } catch {}
+  // min: kleinere Bilder gelten als "nicht gefunden" (der Dienst liefert sonst einen Platzhalter)
+  return [favicons['@' + h] && { src: favicons['@' + h], min: 1 },
+    { src: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=64`, min: 32 },
+    (favicons[h] || favicons['www.' + h]) && { src: favicons[h] || favicons['www.' + h], min: 1 },
+    { src: origin + '/favicon.ico', min: 1 }].filter(Boolean);
+}
+async function load(noOffer) {
+  const r = await kern.call('shortcuts');
+  favicons = r.favicons || {};
+  tiles = Array.isArray(r.list) ? r.list : (r.top || []).map(s => ({ title: s.title ? s.title.split(/ [-–|·] /)[0] : hostOf(s.url), url: s.url }));
+  render();
+  const offer = noOffer ? null : await kern.call('import-offer');
+  if (offer) {
+    const parts = [offer.passwords && `${offer.passwords} Passwörter`, offer.bookmarks && `${offer.bookmarks} Lesezeichen`,
+      offer.history && 'Verlauf', offer.tiles && `${offer.tiles} Kacheln`].filter(Boolean);
+    const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' und ' + parts[parts.length - 1] : parts[0];
+    $('#offer-text').textContent = `${list} aus ${offer.browser} übernehmen?`;
+    $('#offer').hidden = false;
+    $('#offer-yes').onclick = async () => {
+      $('#offer-yes').disabled = true; $('#offer-yes').textContent = 'Wird übernommen …';
+      const r = await kern.call('import-accept', offer.dir).catch(() => null);
+      $('#offer-yes').hidden = true; $('#offer-no').textContent = 'Schließen'; $('#offer-yes').disabled = false;
+      $('#offer-no').onclick = () => { $('#offer').hidden = true; };
+      $('#offer-text').textContent = r ? `Übernommen: ${r.passwords + r.updated} Passwörter, ${r.bookmarks} Lesezeichen, ${r.history} Verlaufseinträge, ${r.tiles} Kacheln.`
+        + (r.locked ? ` ${r.locked} Passwörter sind in ${offer.browser} zusätzlich gesperrt – die kannst du per CSV in den Einstellungen nachholen.` : '')
+        + (r.errors.length ? ' ' + r.errors.join(' ') : '') : 'Übernehmen fehlgeschlagen.';
+      load(true);
+    };
+    $('#offer-no').onclick = () => { kern.call('import-decline'); $('#offer').hidden = true; };
+  }
+}
+function save() { kern.call('shortcuts-set', tiles).then(l => { tiles = l; render(); }); }
+
+function render() {
+  const box = $('#sites');
+  box.innerHTML = '';
+  box.hidden = S.newTabShowShortcuts === false;
+  tiles.forEach((s, i) => {
+    const a = document.createElement('a');
+    a.className = 'site glass'; a.href = s.url; a.title = (s.title ? s.title + '\n' : '') + s.url; a.draggable = true;
+    const ic = document.createElement('div'); ic.className = 'ic';
+    const letter = () => { ic.textContent = (s.title || hostOf(s.url))[0]?.toUpperCase() || '?'; };
+    const chain = iconChain(s.url);
+    const img = document.createElement('img'); img.alt = '';
+    img.onerror = () => { chain.shift(); if (chain.length) img.src = chain[0].src; else letter(); };
+    img.onload = () => { if (img.naturalWidth < chain[0].min) img.onerror(); };
+    img.src = chain[0].src; ic.appendChild(img);
+    const t = document.createElement('div'); t.className = 't'; t.textContent = s.title || hostOf(s.url);
+    const more = document.createElement('button'); more.className = 'more'; more.textContent = '⋯'; more.title = 'Bearbeiten';
+    more.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openMenu(i, e.clientX, e.clientY); };
+    a.append(ic, t, more);
+    a.addEventListener('contextmenu', (e) => { e.preventDefault(); openMenu(i, e.clientX, e.clientY); });
+    a.addEventListener('dragstart', (e) => { e.dataTransfer.setData('kern/tile', String(i)); a.classList.add('drag'); });
+    a.addEventListener('dragend', () => a.classList.remove('drag'));
+    a.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('kern/tile')) { e.preventDefault(); a.classList.add('over'); } });
+    a.addEventListener('dragleave', () => a.classList.remove('over'));
+    a.addEventListener('drop', (e) => {
+      e.preventDefault(); a.classList.remove('over');
+      const from = Number(e.dataTransfer.getData('kern/tile'));
+      if (Number.isNaN(from) || from === i) return;
+      const [m] = tiles.splice(from, 1); tiles.splice(i, 0, m); save();
+    });
+    box.appendChild(a);
+  });
+  if (tiles.length < 48) {
+    const add = document.createElement('a');
+    add.className = 'site add'; add.href = '#';
+    add.innerHTML = '<div class="ic">+</div><div class="t">Seite hinzufügen</div>';
+    add.onclick = (e) => { e.preventDefault(); openDialog(null); };
+    box.appendChild(add);
+  }
+}
+
+function openMenu(i, x, y) {
+  const m = $('#menu');
+  m.hidden = false; m.dataset.i = i;
+  m.style.left = Math.min(x, innerWidth - 200) + 'px'; m.style.top = Math.min(y, innerHeight - 120) + 'px';
+}
+$('#menu').addEventListener('click', (e) => {
+  const a = e.target.closest('button')?.dataset.a; if (!a) return;
+  const i = Number($('#menu').dataset.i);
+  $('#menu').hidden = true;
+  if (a === 'edit') openDialog(i);
+  if (a === 'newtab') kern.call('open', tiles[i].url);
+  if (a === 'del') { tiles.splice(i, 1); save(); }
+});
+
+function openDialog(i) {
+  editing = i;
+  const s = i === null ? { title: '', url: '' } : tiles[i];
+  $('#dlg-title').textContent = i === null ? 'Seite hinzufügen' : 'Kachel bearbeiten';
+  $('#dlg-name').value = s.title; $('#dlg-url').value = s.url;
+  $('#dlg-del').hidden = i === null;
+  $('#dlg').hidden = false;
+  (i === null ? $('#dlg-url') : $('#dlg-name')).focus();
+}
+function closeDialog() { $('#dlg').hidden = true; }
+$('#dlg-cancel').onclick = closeDialog;
+$('#dlg').addEventListener('mousedown', (e) => { if (e.target.id === 'dlg') closeDialog(); });
+$('#dlg-del').onclick = () => { tiles.splice(editing, 1); closeDialog(); save(); };
+$('#dlg-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  let url = $('#dlg-url').value.trim();
+  if (!url) return;
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  try { new URL(url); } catch { $('#dlg-url').focus(); return; }
+  const title = $('#dlg-name').value.trim() || hostOf(url).split('.')[0].replace(/^./, c => c.toUpperCase());
+  if (editing === null) tiles.push({ title, url }); else tiles[editing] = { ...tiles[editing], title, url };
+  closeDialog(); save();
+});
+
+// ---------------- Anpassen ----------------
+$('#cust-btn').onclick = async (e) => {
+  e.stopPropagation();
+  const p = $('#cust');
+  p.hidden = !p.hidden; $('#drawer').hidden = true;
+  if (p.hidden) return;
+  const box = $('#imports'); box.innerHTML = '';
+  for (const src of await kern.call('shortcut-sources')) {
+    const b = document.createElement('button');
+    b.className = 'btn sm';
+    b.textContent = `Kacheln aus ${src.browser} übernehmen (${src.count})`;
+    b.onclick = async () => {
+      const list = await kern.call('shortcuts-import', src.dir);
+      const have = new Set(tiles.map(t => t.url));
+      for (const s of list) if (!have.has(s.url)) tiles.push(s);
+      save(); b.textContent = 'Übernommen ✓'; b.disabled = true;
+    };
+    box.appendChild(b);
+  }
+};
+document.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('#cust, #cust-btn')) $('#cust').hidden = true;
+  if (!e.target.closest('#menu')) $('#menu').hidden = true;
+  if (!e.target.closest('#drawer, #wp-btn')) $('#drawer').hidden = true;
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDialog(); $('#cust').hidden = true; $('#menu').hidden = true; $('#drawer').hidden = true; } });
+$('#opt-clock').onchange = (e) => kern.call('set', { newTabShowClock: e.target.checked });
+$('#opt-sites').onchange = (e) => kern.call('set', { newTabShowShortcuts: e.target.checked });
+$('#opt-search').onchange = (e) => kern.call('set', { newTabShowSearch: e.target.checked });
+$('#tiles-reset').onclick = () => { if (confirm('Alle Kacheln entfernen?')) { tiles = []; save(); } };
+
+$('#f').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = $('#q').value.trim();
+  if (v) kern.call('navigate', v);
+});
+
+// theme.js kann die Einstellungen schon geschickt haben, bevor dieses Skript lief -> selbst holen
+let started = false;
+async function onSettings(s) {
+  const first = !started; started = true;
+  S = s;
+  $('#opt-clock').checked = S.newTabShowClock !== false;
+  $('#opt-sites').checked = S.newTabShowShortcuts !== false;
+  $('#opt-search').checked = !!S.newTabShowSearch;
+  $('#clock').hidden = S.newTabShowClock === false;
+  if (!$('#clock').hidden) tick();
+  $('#f').hidden = !S.newTabShowSearch;
+  if (S.newTabShowSearch) { const eng = await kern.call('engine'); $('#engine-ic').src = eng.icon; $('#q').placeholder = eng.name + ' durchsuchen oder Adresse eingeben'; }
+  applyBg();
+  if (first) load(); else render();
+}
+document.addEventListener('kern-settings', (e) => onSettings(e.detail));
+if (window.kernTheme?.current) onSettings(window.kernTheme.current);
+else kern.call('settings').then(s => { if (!started) onSettings(s); });
+// Vorrats-Tab: beim Sichtbarwerden Uhr sofort aktualisieren
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#clock').hidden) tick(); });

@@ -1,0 +1,243 @@
+// Einfache, robuste JSON-Speicherung im userData-Ordner.
+// Passwörter werden mit safeStorage (Windows DPAPI) verschlüsselt – wie bei Chrome/Brave.
+const { app, safeStorage } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const DEFAULT_SETTINGS = {
+  v2: true,
+  // Start & Suche
+  startup: 'restore',                // 'restore' = letzte Tabs, 'newtab' = leerer Start
+  homePage: 'kernel://newtab',
+  searchEngine: 'duckduckgo',
+  customSearchUrl: 'https://www.google.com/search?q=%s',
+  newTabShowShortcuts: true,
+  searchSuggestions: true,           // Suchvorschläge der Suchmaschine in der Adressleiste
+  newTabBackground: '#000000',        // Farbe (#...) oder 'image' (Hintergrundbild in userData)
+  newTabWallpaper: '',               // ID des gewählten Hintergrunds aus der Galerie ('' = eigenes Bild)
+  newTabDim: 25,                     // Bild abdunkeln in %
+  newTabShowSearch: false,
+  newTabShowClock: true,
+  newTabBgStamp: 0,
+  importOffered: false,
+  // Leistung
+  performanceMode: 'optimized',      // 'optimized' (Turbo) | 'normal'
+  instantLinks: true,                // Turbo: Links beim Draufzeigen im Hintergrund vorladen
+  ramSaver: true,
+  ramSaverMinutes: 15,
+  maxRendererProcesses: 0,           // 0 = automatisch
+  // Werbeblocker
+  adblock: true,
+  hideCookieBanners: true,
+  adblockAllow: [],
+  // Downloads
+  fastDownloads: true,
+  downloadConnections: 8,
+  downloadFolder: '',
+  askWhereToSave: false,
+  // Medien
+  mediaSniffer: false,               // Medien automatisch suchen (aus = nur wenn das Medien-Fenster offen ist)
+  mediaMinImageKB: 20,
+  ytDlpPath: '',
+  // Passwörter
+  offerToSavePasswords: true,
+  autofillPasswords: true,
+  // Aussehen
+  theme: 'dark',                     // 'system' | 'light' | 'dark'
+  accent: '#8b7cf6',
+  toolbar: { media: true, extensions: true, passwords: true, screenshot: false, copyLink: false, downloads: true },
+  showHomeButton: false,
+  showBookmarksBar: true,
+};
+
+class Store {
+  constructor() {
+    this.dir = app.getPath('userData');
+    this._timers = {};
+    const saved = this._read('settings.json', {});
+    this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    this.bookmarks = this._read('bookmarks.json', []);
+    this.history = this._read('history.json', []);
+    this.neverSave = this._read('never-save.json', []);
+    this.shortcuts = this._read('shortcuts.json', null); // null = noch nie eingerichtet
+    this.favicons = this._read('favicons.json', {});     // Host -> Favicon-URL
+    // alte Standardwerte auf neue Standardwerte heben (nur wenn nie geändert)
+    if (Object.keys(saved).length && !saved.v2) {
+      if (this.settings.accent === '#3b6ea5') this.settings.accent = DEFAULT_SETTINGS.accent;
+      if (this.settings.theme === 'system') this.settings.theme = DEFAULT_SETTINGS.theme;
+      this.settings.v2 = true;
+      this._write('settings.json', this.settings);
+    }
+    this.settings.toolbar = { ...DEFAULT_SETTINGS.toolbar, ...(this.settings.toolbar || {}) };
+    this._passwords = this._loadPasswords();
+  }
+
+  _file(name) { return path.join(this.dir, name); }
+
+  _read(name, fallback) {
+    try { return JSON.parse(fs.readFileSync(this._file(name), 'utf8')); }
+    catch { return fallback; }
+  }
+
+  // Schreibt verzögert und atomar (tmp + rename), damit nichts kaputtgeht.
+  _write(name, data, immediate = false) {
+    const doWrite = () => {
+      const tmp = this._file(name + '.tmp');
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 1));
+      fs.renameSync(tmp, this._file(name));
+    };
+    clearTimeout(this._timers[name]);
+    if (immediate) return doWrite();
+    this._timers[name] = setTimeout(doWrite, 400);
+  }
+
+  flush() {
+    for (const k of Object.keys(this._timers)) clearTimeout(this._timers[k]);
+    this._write('settings.json', this.settings, true);
+    this._write('bookmarks.json', this.bookmarks, true);
+    this._write('history.json', this.history, true);
+    this._write('never-save.json', this.neverSave, true);
+    if (this.shortcuts) this._write('shortcuts.json', this.shortcuts, true);
+    this._write('favicons.json', this.favicons, true);
+    this._savePasswords(true);
+  }
+
+  // ---------- Einstellungen ----------
+  setSettings(patch) {
+    for (const [k, v] of Object.entries(patch)) {
+      if (k in DEFAULT_SETTINGS) this.settings[k] = k === 'toolbar' ? { ...this.settings.toolbar, ...v } : v;
+    }
+    this._write('settings.json', this.settings);
+    return this.settings;
+  }
+  resetSettings() {
+    this.settings = { ...DEFAULT_SETTINGS };
+    this._write('settings.json', this.settings);
+    return this.settings;
+  }
+
+  // ---------- Lesezeichen ----------
+  addBookmark(b) {
+    if (this.bookmarks.some(x => x.url === b.url)) return;
+    this.bookmarks.push({ id: crypto.randomUUID(), title: b.title || b.url, url: b.url, folder: b.folder || '', added: Date.now() });
+    this._write('bookmarks.json', this.bookmarks);
+  }
+  removeBookmark(url) {
+    this.bookmarks = this.bookmarks.filter(b => b.url !== url && b.id !== url);
+    this._write('bookmarks.json', this.bookmarks);
+  }
+  updateBookmark(id, patch) {
+    const b = this.bookmarks.find(x => x.id === id);
+    if (b) Object.assign(b, { title: patch.title ?? b.title, url: patch.url ?? b.url, folder: patch.folder ?? b.folder });
+    this._write('bookmarks.json', this.bookmarks);
+  }
+
+  // ---------- Kacheln (Neuer Tab) ----------
+  setShortcuts(list) {
+    this.shortcuts = (list || []).filter(x => x && /^https?:/.test(x.url)).slice(0, 48)
+      .map(x => ({ id: x.id || crypto.randomUUID(), title: String(x.title || '').slice(0, 60), url: x.url }));
+    this._write('shortcuts.json', this.shortcuts);
+    return this.shortcuts;
+  }
+  setFavicon(url, icon, prefix = '') {
+    const host = prefix + Store.hostOf(url);
+    if (!host || !icon || this.favicons[host] === icon || icon.length > 2000) return;
+    this.favicons[host] = icon;
+    this._write('favicons.json', this.favicons);
+  }
+
+  // ---------- Verlauf ----------
+  addHistory(url, title) {
+    if (!/^https?:/.test(url)) return;
+    const last = this.history[this.history.length - 1];
+    if (last && last.url === url) { last.title = title || last.title; last.time = Date.now(); }
+    else this.history.push({ url, title: title || url, time: Date.now() });
+    if (this.history.length > 20000) this.history.splice(0, this.history.length - 20000);
+    this._write('history.json', this.history);
+  }
+  importHistory(list) {
+    const seen = new Map(this.history.map((h, i) => [h.url, i]));
+    let added = 0;
+    for (const h of list) {
+      if (!/^https?:/.test(h.url)) continue;
+      if (seen.has(h.url)) { const x = this.history[seen.get(h.url)]; if (h.time > x.time) x.time = h.time; continue; }
+      this.history.push({ url: h.url, title: h.title || h.url, time: h.time || Date.now() }); added++;
+    }
+    this.history.sort((a, b) => a.time - b.time);
+    if (this.history.length > 20000) this.history.splice(0, this.history.length - 20000);
+    this._write('history.json', this.history);
+    return added;
+  }
+  clearHistory() { this.history = []; this._write('history.json', this.history, true); }
+
+  // ---------- Passwörter ----------
+  _loadPasswords() {
+    try {
+      const raw = fs.readFileSync(this._file('passwords.bin'));
+      const json = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(raw) : raw.toString('utf8');
+      return JSON.parse(json);
+    } catch { return []; }
+  }
+  _savePasswords(immediate = false) {
+    const doWrite = () => {
+      const json = JSON.stringify(this._passwords);
+      const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(json) : Buffer.from(json, 'utf8');
+      const tmp = this._file('passwords.bin.tmp');
+      fs.writeFileSync(tmp, data);
+      fs.renameSync(tmp, this._file('passwords.bin'));
+    };
+    clearTimeout(this._timers.pw);
+    if (immediate) return doWrite();
+    this._timers.pw = setTimeout(doWrite, 300);
+  }
+
+  static originOf(url) {
+    try { const u = new URL(url); return u.origin; } catch { return url || ''; }
+  }
+  static hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url || ''; }
+  }
+
+  listPasswords() {
+    return this._passwords.map(p => ({ ...p })).sort((a, b) => Store.hostOf(a.origin).localeCompare(Store.hostOf(b.origin)));
+  }
+  passwordsFor(url) {
+    const host = Store.hostOf(url);
+    return this._passwords.filter(p => {
+      const h = Store.hostOf(p.origin);
+      return h === host || host.endsWith('.' + h) || h.endsWith('.' + host);
+    });
+  }
+  upsertPassword({ id, origin, username, password, note }) {
+    origin = Store.originOf(origin);
+    let entry = id ? this._passwords.find(p => p.id === id) : this._passwords.find(p => p.origin === origin && p.username === username);
+    const now = Date.now();
+    if (entry) Object.assign(entry, { origin, username, password, note: note ?? entry.note ?? '', updated: now });
+    else {
+      entry = { id: crypto.randomUUID(), origin, username: username || '', password: password || '', note: note || '', created: now, updated: now };
+      this._passwords.push(entry);
+    }
+    this._savePasswords();
+    return entry;
+  }
+  deletePassword(id) {
+    this._passwords = this._passwords.filter(p => p.id !== id);
+    this._savePasswords();
+  }
+  deleteAllPasswords() { this._passwords = []; this._savePasswords(true); }
+  importPasswords(list) {
+    let added = 0, updated = 0;
+    for (const p of list) {
+      if (!p.origin || (!p.username && !p.password)) continue;
+      const origin = Store.originOf(p.origin);
+      const existing = this._passwords.find(x => x.origin === origin && x.username === p.username);
+      if (existing) { if (existing.password !== p.password) { existing.password = p.password; existing.updated = Date.now(); updated++; } }
+      else { this.upsertPassword({ ...p, origin }); added++; }
+    }
+    this._savePasswords();
+    return { added, updated };
+  }
+}
+
+module.exports = { Store, DEFAULT_SETTINGS };
