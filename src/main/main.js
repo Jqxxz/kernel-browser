@@ -10,6 +10,8 @@ const importer = require('./importer');
 const firefox = require('./firefox');
 const extensions = require('./extensions');
 const updater = require('./updater');
+const { Predictor } = require('./predictor');
+let predictor = null;
 let updateInfo = null;
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 let crx = null; // Chrome APIs for extensions (tabs, popups, context menus ...)
@@ -44,7 +46,10 @@ if (perfMode === 'optimized') for (const [k, v] of OPTIMIZED_SWITCHES) v ? app.c
 if (early.ramSaver !== false && Number(early.maxRendererProcesses) > 0) {
   app.commandLine.appendSwitch('renderer-process-limit', String(early.maxRendererProcesses));
 }
-app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling'); // no Windows media overlay popups
+app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
+// Tabs of the same site share one renderer process (like Chrome does under memory pressure).
+// Two new tabs or two YouTube tabs then cost one process instead of two. Sites stay isolated from each other.
+app.commandLine.appendSwitch('process-per-site'); // no Windows media overlay popups
 
 app.commandLine.appendSwitch('lang', 'en-US'); // built-in Chromium texts (form validation, PDF viewer ...) in English
 
@@ -148,6 +153,7 @@ let spareTab = null, spareTimer = null;
 const isNewTabUrl = (u) => /^kernel:\/\/newtab\/?$/.test(u || '');
 function warmSpare(delay = 1500) {
   clearTimeout(spareTimer);
+  if (!S().preloadNewTab) return; // off by default: costs a whole renderer (~90 MB) for a ~90 ms gain
   if (!turbo() || spareTab || !win) return;
   spareTimer = setTimeout(() => {
     if (spareTab || !turbo() || !win) return;
@@ -251,6 +257,13 @@ function wireTab(tab) {
     if (origin === lastPre) return;
     lastPre = origin;
     try { wc.session.preconnect({ url: origin, numSockets: 1 }); } catch {}
+    // also warm the servers that site is known to load from (CDNs etc.), before the click
+    if (!tab.private) predictor?.preconnect(Predictor.host(url), wc.session, 4);
+  });
+  // Loading predictor: connect to the learned servers as soon as a navigation starts
+  wc.on('did-start-navigation', (d) => {
+    if (!d.isMainFrame || d.isSameDocument || tab.private) return;
+    predictor?.navigationStarted(wc.id, d.url, wc.session);
   });
   wc.on('audio-state-changed', (e) => { tab.audible = e.audible; sendTabs(); });
   wc.on('enter-html-full-screen', () => { htmlFullscreen = true; doLayout(); sendUi('fullscreen', true); });
@@ -319,7 +332,7 @@ function closeTab(id) {
 
 function destroyView(tab) {
   if (!tab.view) return;
-  try { media.forget(tab.wc.id); adblock.forget(tab.wc.id); } catch {}
+  try { media.forget(tab.wc.id); adblock.forget(tab.wc.id); predictor?.forget(tab.wc.id); } catch {}
   try { win.contentView.removeChildView(tab.view); } catch {}
   try { tab.wc.close(); } catch {}
   tab.view = null; tab.wc = null;
@@ -931,7 +944,24 @@ function openExtPopup(url, anchor) {
   ewc.focus();
 }
 const STORE_DETAIL = /^https:\/\/(chromewebstore\.google\.com\/detail|chrome\.google\.com\/webstore\/detail)\//;
+function ensureCrx() {
+  if (crx) return crx;
+  try {
+    crx = new ElectronChromeExtensions({
+      session: session.defaultSession,
+      createTab: async (d) => { const t = createTab(d.url || S().homePage, { active: d.active !== false }); return [t.wc, win]; },
+      selectTab: (wc) => { const t = tabByWc(wc); if (t) activateTab(t.id); },
+      removeTab: (wc) => { const t = tabByWc(wc); if (t) closeTab(t.id); },
+      createWindow: async (d) => { const urls = [].concat(d.url || []); (urls.length ? urls : [S().homePage]).forEach(u => createTab(u)); return win; },
+    });
+    // register tabs that already exist
+    for (const t of tabs) if (t.wc && !t.private) { try { crx.addTab(t.wc, win); } catch {} }
+    const a = activeTab(); if (a?.wc && !a.private) { try { crx.selectTab(a.wc); } catch {} }
+  } catch (e) { console.error('Extension APIs unavailable:', e.message); }
+  return crx;
+}
 async function extInstall(input) {
+  ensureCrx();
   sendUi('toast', { text: 'Installing extension …' });
   try {
     const r = await extensions.install(input);
@@ -1015,7 +1045,11 @@ function setupIpc() {
       case 'suggest': {
         const sug = suggest(a[0]);
         // connect to the likely target while typing
-        if (sug) { try { (t?.wc?.session || session.defaultSession).preconnect({ url: 'https://' + sug.split('/')[0], numSockets: 1 }); } catch {} }
+        if (sug) {
+          const ses = t?.wc?.session || session.defaultSession;
+          try { ses.preconnect({ url: 'https://' + sug.split('/')[0], numSockets: 1 }); } catch {}
+          predictor?.preconnect(sug.split('/')[0].replace(/^www\./, ''), ses, 4);
+        }
         return sug;
       }
       case 'tab-menu': tabMenu(a[0]); return;
@@ -1178,7 +1212,7 @@ function setupIpc() {
       case 'import-browser': return importFromBrowser(a[0], a[1]);
       case 'import-accept': return importAccept(a[0]);
       case 'import-decline': store.setSettings({ importOffered: true }); return true;
-      case 'clear-history': store.clearHistory(); return;
+      case 'clear-history': store.clearHistory(); predictor?.clear(); return;
       case 'clear-cache': await session.defaultSession.clearCache(); return;
       case 'clear-cookies': await session.defaultSession.clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'] }); return;
       // Media tools
@@ -1560,15 +1594,11 @@ app.whenReady().then(() => {
 
   setupProtocol();
   setupSession(session.defaultSession);
-  try {
-    crx = new ElectronChromeExtensions({
-      session: session.defaultSession,
-      createTab: async (d) => { const t = createTab(d.url || S().homePage, { active: d.active !== false }); return [t.wc, win]; },
-      selectTab: (wc) => { const t = tabByWc(wc); if (t) activateTab(t.id); },
-      removeTab: (wc) => { const t = tabByWc(wc); if (t) closeTab(t.id); },
-      createWindow: async (d) => { const urls = [].concat(d.url || []); (urls.length ? urls : [S().homePage]).forEach(u => createTab(u)); return win; },
-    });
-  } catch (e) { console.error('Extension APIs unavailable:', e.message); }
+  predictor = new Predictor();
+  // non-blocking listener: only counts which servers pages load from (for the loading predictor)
+  session.defaultSession.webRequest.onCompleted({ urls: ['https://*/*'] }, (d) => { if (d.webContentsId) predictor.requestSeen(d); });
+  // extension APIs are only started when extensions are installed: they add scripts to every page and frame
+  if (extensions.list().length) ensureCrx();
   extensions.loadAll().catch(() => {});
   setupIpc();
   Menu.setApplicationMenu(null);
@@ -1587,8 +1617,8 @@ app.whenReady().then(() => {
 });
 
 if (process.env.KERN_SELFTEST && !app.isPackaged) {
-  app.whenReady().then(() => setTimeout(() => require(process.env.KERN_SELFTEST)({ app, get win() { return win; }, get popupView() { return popupView; }, get pop() { return pop; }, tabs, createTab, activateTab, closeTab, sleepTab, store, downloader, media, session }), 1500));
+  app.whenReady().then(() => setTimeout(() => require(process.env.KERN_SELFTEST)({ app, get win() { return win; }, get popupView() { return popupView; }, get pop() { return pop; }, predictorOff: (off) => { if (predictor) predictor.disabled = !!off; }, get predictor() { return predictor; }, tabs, createTab, activateTab, closeTab, sleepTab, store, downloader, media, session }), 1500));
 }
 
-app.on('before-quit', () => { saveState(); store?.flush(); });
+app.on('before-quit', () => { saveState(); store?.flush(); predictor?.flushAll(); });
 app.on('window-all-closed', () => app.quit());

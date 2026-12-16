@@ -23,7 +23,8 @@ const DEFAULT_SETTINGS = {
   importOffered: false,
   // Performance
   performanceMode: 'optimized',      // 'optimized' (Turbo) | 'normal'
-  instantLinks: true,                // Turbo: preload links on hover
+  instantLinks: true,
+  preloadNewTab: false,              // keep a new tab preloaded (faster Ctrl+T, but ~90 MB more RAM)                // Turbo: preload links on hover
   ramSaver: true,
   ramSaverMinutes: 15,
   maxRendererProcesses: 0,           // 0 = automatic
