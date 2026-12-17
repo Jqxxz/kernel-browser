@@ -106,8 +106,8 @@ button { font: inherit; color: inherit; }
 #omnibox.searching #engine-btn { display: grid; }
 #omnibox.searching #security { display: none; }
 #security { width: 28px; height: 28px; border-radius: 5px; }
-#omnibox .sep, #tools .sep { width: 1px; height: 18px; background: var(--border); flex: none; margin: 0 2px; }
-#tools { display: flex; align-items: center; gap: 1px; }
+#omnibox .sep { width: 1px; height: 18px; background: var(--border); flex: none; margin: 0 2px; }
+
 #address { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; user-select: text; }
 #address::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 #security { display: grid; place-items: center; color: var(--muted); flex: none; }
@@ -137,6 +137,62 @@ button { font: inherit; color: inherit; }
 .bm img, .bm svg { width: 16px; height: 16px; flex: none; }
 .bm span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #chrome { position: relative; border-bottom: 1px solid var(--border); background: var(--surface); }
+
+/* ---------- Layout: tabs at the side, toolbar at the bottom, compact ---------- */
+#titlebar { display: flex; align-items: center; justify-content: center; height: var(--bar-h); background: var(--bg); -webkit-app-region: drag;
+  color: var(--muted); font-size: 12px; padding: 0 12px;
+  padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 140px)) - env(titlebar-area-x, 0px)); }
+#titlebar-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 60%; }
+#bottombar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); }
+#bottombar:not(:empty) { border-top: 1px solid var(--border); }
+#sidebar { position: fixed; top: var(--chrome-h, 80px); bottom: var(--bottom-h, 0px); width: var(--side-w); display: flex; flex-direction: column;
+  background: var(--bg); overflow: hidden; }
+:root { --side-w: 240px; }
+:root[data-tabs="left"] #sidebar { left: 0; border-right: 1px solid var(--border); }
+:root[data-tabs="right"] #sidebar { right: 0; border-left: 1px solid var(--border); }
+/* top row without a tab bar: the toolbar becomes the window's title bar (drag + window buttons) */
+:root:not([data-tabs="top"])[data-toolbar="top"] #toolbar { -webkit-app-region: drag; height: max(var(--tool-h), var(--bar-h));
+  padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 140px)) - env(titlebar-area-x, 0px) + 6px); }
+#toolbar > * { -webkit-app-region: no-drag; }
+/* vertical tabs */
+#sidebar #tabbar { flex-direction: column; align-items: stretch; height: 100%; padding: 6px; padding-right: 6px; -webkit-app-region: no-drag; gap: 2px; }
+#sidebar #tabs { flex-direction: column; align-items: stretch; height: auto; flex: 0 1 auto; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+#sidebar .tab { width: auto; flex: none; height: 34px; margin: 1px 0; }
+#sidebar .tab.narrow .title, #sidebar .tab.narrow .snd { display: initial; }
+#sidebar #newtab { width: auto; height: 32px; margin: 2px 0 0; justify-items: start; padding-left: 10px; color: var(--muted); }
+#sidebar #newtab::after { content: "New tab"; position: absolute; left: 40px; top: 50%; transform: translateY(-50%); font-size: var(--font); }
+#sidebar .drag-space { display: none; }
+/* toolbar at the bottom */
+#bottombar #toolbar { border: 0; }
+/* compact */
+:root[data-density="compact"] { --bar-h: 32px; --tool-h: 34px; --ico: 18px; }
+:root[data-density="compact"] .icon-btn { width: 32px; height: 29px; }
+:root[data-density="compact"] .icon-btn.small { width: 28px; height: 26px; }
+:root[data-density="compact"] .tab { height: 26px; margin-bottom: 3px; }
+:root[data-density="compact"] #sidebar .tab { height: 30px; }
+:root[data-density="compact"] #newtab { height: 24px; }
+:root[data-fs="html"] #sidebar, :root[data-fs="html"] #bottombar { display: none; }
+
+/* ---------- Customize mode ---------- */
+#customizebar { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 4px 10px; background: var(--surface); border-top: 1px solid var(--border);
+  flex-wrap: wrap; }
+.cz-hint { color: var(--muted); }
+.cz-hint b { color: var(--text); margin-right: 6px; }
+.cz-label { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.cz-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.cz-seg button { border: 0; background: transparent; height: 26px; padding: 0 10px; cursor: default; }
+.cz-seg button + button { border-left: 1px solid var(--border); }
+.cz-seg button:hover { background: var(--hover); }
+.cz-seg button.on { background: var(--accent); color: #fff; }
+:root.customizing #toolbar > [data-tb] { outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: -2px; cursor: grab; }
+:root.customizing #toolbar > [data-tb].is-off { opacity: .35; }
+:root.customizing #toolbar > [data-tb]:disabled { opacity: 1; }
+:root.customizing #toolbar > [data-tb].is-off:disabled { opacity: .35; }
+:root.customizing #omnibox { pointer-events: auto; }
+:root.customizing #omnibox > * { pointer-events: none; }
+:root.customizing #toolbar > .drop-before { box-shadow: -3px 0 0 var(--accent); }
+:root.customizing #toolbar > .drop-after { box-shadow: 3px 0 0 var(--accent); }
+:root.customizing #toolbar > .dragging-tb { opacity: .4; }
 
 /* loading bar: sits on the divider, doesn't change the height */
 #loadbar { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .2s; }

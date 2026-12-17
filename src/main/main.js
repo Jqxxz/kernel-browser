@@ -66,7 +66,8 @@ const tabs = [];          // { id, view, wc, url, title, favicon, loading, sleep
 let activeId = null;
 let nextId = 1;
 const closedTabs = [];
-let layout = { top: 80, right: 0 };
+let layout = { top: 80, right: 0, left: 0, bottom: 0 };
+let overlayH = 38;
 let htmlFullscreen = false;
 const pendingPw = new Map(); // tabId -> { origin, username, password, update }
 const permissionMemory = new Map();
@@ -373,7 +374,10 @@ function doLayout() {
   const t = activeTab();
   if (!t?.view) return;
   if (htmlFullscreen) t.view.setBounds({ x: 0, y: 0, width, height });
-  else t.view.setBounds({ x: 0, y: layout.top, width: Math.max(100, width - layout.right), height: Math.max(50, height - layout.top) });
+  else {
+    const l = layout.left || 0, b = layout.bottom || 0;
+    t.view.setBounds({ x: l, y: layout.top, width: Math.max(100, width - l - layout.right), height: Math.max(50, height - layout.top - b) });
+  }
 }
 
 // ------------------------------------------------------------------
@@ -412,7 +416,7 @@ function applyTheme() {
   nativeTheme.themeSource = S().theme;
   if (win && process.platform !== 'darwin') {
     const dark = nativeTheme.shouldUseDarkColors;
-    try { win.setTitleBarOverlay({ color: dark ? '#0c0c0f' : '#eeeef1', symbolColor: dark ? '#ececf1' : '#0c0c0f', height: 38 }); } catch {}
+    try { win.setTitleBarOverlay({ color: dark ? '#0c0c0f' : '#eeeef1', symbolColor: dark ? '#ececf1' : '#0c0c0f', height: overlayH }); } catch {}
   }
 }
 
@@ -784,12 +788,16 @@ function placePopup() {
   const { width, height } = win.getContentBounds();
   const o = layout.omni || { x: 120, y: 42, w: width - 240, h: 32 };
   let b;
+  const atBottom = o.y > height / 2;
   if (pop.mode === 'suggest') {
     const x = Math.max(0, o.x - 6);
-    b = { x, y: o.y + o.h + 3, width: Math.min(width - x, o.w + 12), height: Math.min(pop.height || (pop.items.length * 34 + 24), height - o.y - o.h - 10) };
+    const want = pop.height || (pop.items.length * 34 + 24);
+    if (atBottom) { const h = Math.min(want, o.y - 10); b = { x, y: o.y - 3 - h, width: Math.min(width - x, o.w + 12), height: h }; }
+    else b = { x, y: o.y + o.h + 3, width: Math.min(width - x, o.w + 12), height: Math.min(want, height - o.y - o.h - 10) };
   } else {
     const w = Math.min(620, width - 40);
-    b = { x: Math.round((width - w) / 2), y: o.y, width: w, height: Math.min(pop.height || 400, 480, height - o.y - 10) };
+    const y = atBottom ? (layout.top || 0) + 12 : o.y;
+    b = { x: Math.round((width - w) / 2), y, width: w, height: Math.min(pop.height || 400, 480, height - y - 10) };
   }
   popupView.setBounds(b);
 }
@@ -976,7 +984,8 @@ function openExtPopup(url, anchor) {
     if (!extView) return;
     w = Math.max(160, Math.min(800, w)); h = Math.max(60, Math.min(600, h));
     const right = anchor ? anchor.x + anchor.w : width - 10;
-    extView.setBounds({ x: Math.max(4, Math.round(right - w)), y: Math.round(anchor ? anchor.y + anchor.h + 4 : 80), width: w, height: h });
+    const above = anchor && anchor.y > win.getContentBounds().height / 2; // toolbar at the bottom
+    extView.setBounds({ x: Math.max(4, Math.round(right - w)), y: Math.round(anchor ? (above ? anchor.y - h - 4 : anchor.y + anchor.h + 4) : 80), width: w, height: h });
   };
   place(360, 200);
   ewc.loadURL(url).catch(() => {});
@@ -1024,6 +1033,25 @@ function activateExtension(e, anchor) {
   }
   if (e.popup) openExtPopup(e.popup, anchor); else if (e.options) createTab(e.options);
 }
+// right-click on the toolbar / tab bar background
+function layoutMenu() {
+  const s = S();
+  const set = (patch) => { store.setSettings(patch); broadcastSettings(); };
+  const tabsAt = s.tabsPosition || 'top', toolAt = s.toolbarPosition || 'top';
+  Menu.buildFromTemplate([
+    { label: 'Customize toolbar …', click: () => sendUi('customize', true) },
+    { type: 'separator' },
+    { label: 'Tabs at the top', type: 'radio', checked: tabsAt === 'top', click: () => set({ tabsPosition: 'top' }) },
+    { label: 'Tabs on the left', type: 'radio', checked: tabsAt === 'left', click: () => set({ tabsPosition: 'left' }) },
+    { label: 'Tabs on the right', type: 'radio', checked: tabsAt === 'right', click: () => set({ tabsPosition: 'right' }) },
+    { type: 'separator' },
+    { label: 'Toolbar at the top', type: 'radio', checked: toolAt === 'top', click: () => set({ toolbarPosition: 'top' }) },
+    { label: 'Toolbar at the bottom', type: 'radio', checked: toolAt === 'bottom', click: () => set({ toolbarPosition: 'bottom' }) },
+    { type: 'separator' },
+    { label: 'Compact', type: 'checkbox', checked: s.density === 'compact', click: (mi) => set({ density: mi.checked ? 'compact' : 'normal' }) },
+    { label: 'Show bookmarks bar', type: 'checkbox', checked: !!s.showBookmarksBar, click: (mi) => set({ showBookmarksBar: mi.checked }) },
+  ]).popup({ window: win });
+}
 function extMenu(anchor) {
   const t = activeTab();
   const list = extensions.list().filter(e => e.enabled && e.id);
@@ -1053,7 +1081,19 @@ function setupIpc() {
     switch (action) {
       case 'init': return { settings: S(), bookmarks: store.bookmarks, platform: process.platform, engine: engineInfo() };
       case 'engine': return engineInfo();
-      case 'layout': layout = a[0]; doLayout(); placePopup(); return;
+      case 'layout': {
+        layout = a[0];
+        // window buttons (minimize/maximize/close) match the height of the top row
+        const h = Math.max(28, Math.min(48, Math.round(Number(layout.overlayH) || 38)));
+        if (h !== overlayH) { overlayH = h; applyTheme(); }
+        doLayout(); placePopup(); return;
+      }
+      case 'set-settings': {
+        const allowed = ['tabsPosition', 'toolbarPosition', 'density', 'toolbarOrder', 'toolbar', 'showHomeButton'];
+        const patch = Object.fromEntries(Object.entries(a[0] || {}).filter(([k]) => allowed.includes(k)));
+        store.setSettings(patch); broadcastSettings(); return S();
+      }
+      case 'layout-menu': layoutMenu(); return;
       case 'suggest-open': openSuggestions(a[0]); return;
       case 'suggest-hide': if (pop.mode === 'suggest') hidePopup(); return;
       case 'suggest-move': {
@@ -1164,6 +1204,7 @@ function setupIpc() {
       }
       case 'adblock-update': { adblock.engine = null; for (const f of ['ads', 'full']) { try { fs.unlinkSync(path.join(app.getPath('userData'), `adblock-${f}.bin`)); } catch {} } await adblock.reapply(); return true; }
       case 'reset': store.resetSettings(); broadcastSettings(); return S();
+      case 'customize-toolbar': sendUi('customize', true); win.webContents.focus(); return;
       case 'restart': store.flush(); app.relaunch(); app.exit(0); return;
       case 'info': return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
         perfModeActive: perfMode, downloads: saveDir(), userData: app.getPath('userData'), encryption: require('electron').safeStorage.isEncryptionAvailable() };

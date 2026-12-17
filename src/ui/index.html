@@ -8,6 +8,7 @@
 </head>
 <body>
 <div id="chrome">
+  <div id="titlebar" hidden><span id="titlebar-text">Kernel</span></div>
   <div id="tabbar">
     <div id="tabs" role="tablist"></div>
     <button id="newtab" class="icon-btn" title="New tab (Ctrl+T)" data-icon="plus"></button>
@@ -29,16 +30,26 @@
       <span class="sep"></span>
       <button id="shield-btn" class="icon-btn small" title="Ad blocker" data-icon="shield"><span class="count" hidden></span></button>
     </div>
-    <div id="tools">
       <button id="media-btn" class="icon-btn" title="Download videos &amp; images from this page (Ctrl+Shift+M)" data-icon="media"><span class="count" hidden></span></button>
       <button id="ext-btn" class="icon-btn" title="Extensions" data-icon="puzzle"></button>
       <button id="pw-btn" class="icon-btn" title="Passwords" data-icon="key"></button>
       <button id="shot-btn" class="icon-btn" title="Screenshot (Ctrl+Shift+S)" data-icon="camera"></button>
       <button id="link-btn" class="icon-btn" title="Copy link" data-icon="link"></button>
       <button id="dl-btn" class="icon-btn" title="Downloads (Ctrl+J)" data-icon="download"><svg class="ring" viewBox="0 0 36 36" hidden><circle cx="18" cy="18" r="16"/></svg></button>
-      <span class="sep"></span>
       <button id="menu-btn" class="icon-btn" title="Menu" data-icon="menu"></button>
-    </div>
+  </div>
+
+  <div id="customizebar" hidden>
+    <span class="cz-hint"><b>Customize</b> Drag buttons to move them · click one to show or hide it</span>
+    <span class="grow"></span>
+    <span class="cz-label">Tabs</span>
+    <div class="cz-seg" data-set="tabsPosition"><button data-v="top">Top</button><button data-v="left">Left</button><button data-v="right">Right</button></div>
+    <span class="cz-label">Toolbar</span>
+    <div class="cz-seg" data-set="toolbarPosition"><button data-v="top">Top</button><button data-v="bottom">Bottom</button></div>
+    <span class="cz-label">Size</span>
+    <div class="cz-seg" data-set="density"><button data-v="normal">Normal</button><button data-v="compact">Compact</button></div>
+    <button class="btn" id="cz-reset">Reset</button>
+    <button class="btn primary" id="cz-done">Done</button>
   </div>
 
   <div id="loadbar"><i></i></div>
@@ -69,6 +80,8 @@
 
   <div id="bookmarksbar" hidden><button id="bm-all" class="icon-btn small" data-icon="grid" title="All bookmarks"></button><span class="vsep"></span><div id="bm-items"></div></div>
 </div>
+<aside id="sidebar" hidden></aside>
+<div id="bottombar"></div>
 
 <aside id="panel" hidden>
   <header>

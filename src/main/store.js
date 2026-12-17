@@ -50,6 +50,10 @@ const DEFAULT_SETTINGS = {
   accent: '#8b7cf6',
   toolbar: { media: true, extensions: true, passwords: true, screenshot: false, copyLink: false, downloads: true },
   showHomeButton: false,
+  tabsPosition: 'top',               // top | left | right
+  toolbarPosition: 'top',            // top | bottom
+  density: 'normal',                 // normal | compact
+  toolbarOrder: [],                  // order of the toolbar buttons (empty = default)
   showBookmarksBar: true,
 };
 

@@ -40,14 +40,14 @@ function applySettings(s) {
   const dark = s.theme === 'dark' || (s.theme === 'system' && darkMq.matches);
   root.dataset.theme = dark ? 'dark' : 'light';
   root.style.setProperty('--accent', s.accent);
-  $('#home').hidden = !s.showHomeButton;
   const tb = s.toolbar || {};
   $('#media-btn').dataset.off = tb.media === false ? '1' : '';
-  $('#pw-btn').hidden = tb.passwords === false;
-  $('#ext-btn').hidden = tb.extensions === false;
-  $('#shot-btn').hidden = tb.screenshot === false;
-  $('#link-btn').hidden = tb.copyLink === false;
-  $('#dl-btn').hidden = tb.downloads === false;
+  for (const [id, on] of Object.entries(toolbarShown(s))) {
+    const el = $('#' + id);
+    el.classList.toggle('is-off', !on);
+    if (id !== 'media-btn') el.hidden = !on && !customizing;
+  }
+  applyLayout(s);
   api.call('engine').then(setEngine);
   renderBookmarks();
   if (state.active) renderToolbar();
@@ -71,14 +71,131 @@ function updateSearching() {
 $('#engine-btn').addEventListener('mousedown', (e) => e.preventDefault());
 $('#engine-btn').onclick = () => api.call('engine-menu');
 
+// ---------------- Layout: where tabs and toolbar sit ----------------
+// toolbar items that can be moved (data-tb) and which of them can be hidden (setting key)
+const TB_ITEMS = ['back', 'forward', 'reload', 'home', 'omnibox', 'media-btn', 'ext-btn', 'pw-btn', 'shot-btn', 'link-btn', 'dl-btn', 'menu-btn'];
+const TB_TOGGLE = { 'home': 'showHomeButton', 'media-btn': 'toolbar.media', 'ext-btn': 'toolbar.extensions', 'pw-btn': 'toolbar.passwords',
+  'shot-btn': 'toolbar.screenshot', 'link-btn': 'toolbar.copyLink', 'dl-btn': 'toolbar.downloads' };
+function toolbarShown(s) {
+  const tb = s.toolbar || {};
+  return { 'home': !!s.showHomeButton, 'media-btn': tb.media !== false, 'ext-btn': tb.extensions !== false, 'pw-btn': tb.passwords !== false,
+    'shot-btn': tb.screenshot !== false, 'link-btn': tb.copyLink !== false, 'dl-btn': tb.downloads !== false };
+}
+for (const id of TB_ITEMS) $('#' + id).dataset.tb = id;
+let customizing = false;
+function applyLayout(s) {
+  const root = document.documentElement;
+  const tabsPos = ['left', 'right'].includes(s.tabsPosition) ? s.tabsPosition : 'top';
+  const toolPos = s.toolbarPosition === 'bottom' ? 'bottom' : 'top';
+  root.dataset.tabs = tabsPos;
+  root.dataset.toolbar = toolPos;
+  root.dataset.density = s.density === 'compact' ? 'compact' : 'normal';
+  const chrome = $('#chrome'), tabbar = $('#tabbar'), toolbar = $('#toolbar'), side = $('#sidebar');
+  if (tabsPos === 'top') { if (tabbar.parentElement !== chrome) chrome.insertBefore(tabbar, $('#titlebar').nextSibling); }
+  else if (tabbar.parentElement !== side) side.appendChild(tabbar);
+  side.hidden = tabsPos === 'top';
+  if (toolPos === 'bottom') { if (toolbar.parentElement !== $('#bottombar')) $('#bottombar').appendChild(toolbar); }
+  else if (toolbar.parentElement !== chrome) chrome.insertBefore(toolbar, tabbar.parentElement === chrome ? tabbar.nextSibling : $('#titlebar').nextSibling);
+  $('#titlebar').hidden = !(tabsPos !== 'top' && toolPos === 'bottom');
+  // button order
+  const order = Array.isArray(s.toolbarOrder) && s.toolbarOrder.length ? s.toolbarOrder : TB_ITEMS;
+  const ids = [...order.filter(id => TB_ITEMS.includes(id)), ...TB_ITEMS.filter(id => !order.includes(id))];
+  for (const id of ids) toolbar.appendChild($('#' + id));
+  renderCustomizeBar();
+  fitTabs();
+  reportLayout();
+}
+
 // ---------------- Report layout to the main process ----------------
 function reportLayout() {
+  const root = document.documentElement;
   const top = Math.round($('#chrome').getBoundingClientRect().height);
-  $('#panel').style.top = top + 'px';
+  const bottom = Math.round($('#bottombar').getBoundingClientRect().height);
+  const sideW = $('#sidebar').hidden ? 0 : Math.round($('#sidebar').getBoundingClientRect().width);
+  const left = root.dataset.tabs === 'left' ? sideW : 0;
+  const rightSide = root.dataset.tabs === 'right' ? sideW : 0;
+  root.style.setProperty('--chrome-h', top + 'px');
+  root.style.setProperty('--bottom-h', bottom + 'px');
+  const p = $('#panel');
+  p.style.top = top + 'px'; p.style.bottom = bottom + 'px'; p.style.right = rightSide + 'px';
   const o = $('#omnibox').getBoundingClientRect();
-  api.call('layout', { top, right: panel ? 340 : 0, omni: { x: Math.round(o.left), y: Math.round(o.top), w: Math.round(o.width), h: Math.round(o.height) } });
+  const first = $('#chrome').firstElementChild && [...$('#chrome').children].find(el => !el.hidden);
+  const overlayH = first ? Math.round(first.getBoundingClientRect().height) : 38;
+  api.call('layout', { top, bottom, left, right: rightSide + (panel ? 340 : 0), overlayH,
+    omni: { x: Math.round(o.left), y: Math.round(o.top), w: Math.round(o.width), h: Math.round(o.height) } });
 }
-new ResizeObserver(reportLayout).observe($('#chrome'));
+{ const ro = new ResizeObserver(reportLayout); ro.observe($('#chrome')); ro.observe($('#bottombar')); ro.observe($('#sidebar')); }
+
+// ---------------- Customize mode ----------------
+function setCustomizing(on) {
+  customizing = !!on;
+  document.documentElement.classList.toggle('customizing', customizing);
+  $('#customizebar').hidden = !customizing;
+  for (const id of TB_ITEMS) $('#' + id).draggable = customizing;
+  if (!customizing) api.call('focus-page');
+  applySettings(settings);
+}
+function renderCustomizeBar() {
+  for (const seg of document.querySelectorAll('.cz-seg')) {
+    const v = settings[seg.dataset.set] || seg.querySelector('button').dataset.v;
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  }
+}
+function saveSetting(key, value) {
+  const [a, b] = key.split('.');
+  return api.call('set-settings', b ? { [a]: { ...(settings[a] || {}), [b]: value } } : { [key]: value });
+}
+document.querySelectorAll('.cz-seg').forEach(seg => seg.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (b) saveSetting(seg.dataset.set, b.dataset.v);
+}));
+$('#cz-done').onclick = () => setCustomizing(false);
+$('#cz-reset').onclick = () => api.call('set-settings', { toolbarOrder: [], tabsPosition: 'top', toolbarPosition: 'top', density: 'normal' });
+api.on('customize', (on) => setCustomizing(on !== false));
+// in customize mode a click shows/hides a button instead of using it
+$('#toolbar').addEventListener('click', (e) => {
+  if (!customizing) return;
+  e.preventDefault(); e.stopPropagation();
+  const item = e.target.closest('[data-tb]');
+  const key = item && TB_TOGGLE[item.dataset.tb];
+  if (key) saveSetting(key, !toolbarShown(settings)[item.dataset.tb]);
+}, true);
+$('#toolbar').addEventListener('mousedown', (e) => { if (customizing && e.target.closest('#omnibox')) e.preventDefault(); }, true);
+// drag & drop to reorder
+let dragTb = null;
+$('#toolbar').addEventListener('dragstart', (e) => {
+  const item = e.target.closest && e.target.closest('[data-tb]');
+  if (!customizing || !item) return;
+  dragTb = item; item.classList.add('dragging-tb');
+  e.dataTransfer.setData('kern/tb', item.dataset.tb); e.dataTransfer.effectAllowed = 'move';
+});
+const clearDrop = () => document.querySelectorAll('.drop-before, .drop-after').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+$('#toolbar').addEventListener('dragover', (e) => {
+  if (!dragTb) return;
+  e.preventDefault();
+  const item = e.target.closest('[data-tb]');
+  clearDrop();
+  if (!item || item === dragTb) return;
+  const r = item.getBoundingClientRect();
+  item.classList.add(e.clientX < r.left + r.width / 2 ? 'drop-before' : 'drop-after');
+});
+$('#toolbar').addEventListener('drop', (e) => {
+  if (!dragTb) return;
+  e.preventDefault();
+  const item = e.target.closest('[data-tb]');
+  if (item && item !== dragTb) {
+    const r = item.getBoundingClientRect();
+    item.parentElement.insertBefore(dragTb, e.clientX < r.left + r.width / 2 ? item : item.nextSibling);
+    saveSetting('toolbarOrder', [...$('#toolbar').querySelectorAll(':scope > [data-tb]')].map(el => el.dataset.tb));
+  }
+});
+document.addEventListener('dragend', () => { if (dragTb) dragTb.classList.remove('dragging-tb'); dragTb = null; clearDrop(); });
+// right-click on the toolbar background: layout menu
+$('#toolbar').addEventListener('contextmenu', (e) => {
+  if (e.target.closest('#omnibox')) return;
+  e.preventDefault(); api.call('layout-menu');
+});
+$('#titlebar').addEventListener('contextmenu', (e) => { e.preventDefault(); api.call('layout-menu'); });
+$('#tabbar').addEventListener('contextmenu', (e) => { if (e.target.closest('.tab, #newtab')) return; e.preventDefault(); api.call('layout-menu'); });
 
 // ---------------- Tabs ----------------
 function renderTabs() {
@@ -133,6 +250,10 @@ function renderTabs() {
   fitTabs();
 }
 function fitTabs() {
+  if (document.documentElement.dataset.tabs && document.documentElement.dataset.tabs !== 'top') {
+    for (const el of $('#tabs').children) el.classList.remove('narrow');
+    return;
+  }
   const n = state.tabs.length || 1;
   const avail = $('#tabbar').clientWidth - 200;
   const w = Math.min(220, Math.max(36, avail / n));
@@ -161,6 +282,8 @@ function renderToolbar() {
   sec.title = internal ? 'Internal page' : a.secure ? 'Connection is secure' : 'Connection is NOT secure';
   applyIcons($('#omnibox'));
   $('#private-badge').hidden = !a.private;
+  const at = state.tabs.find(x => x.id === state.activeId);
+  $('#titlebar-text').textContent = a.url.startsWith('kernel://newtab') ? 'Kernel' : ((at && at.title) || prettyUrl(a.url) || 'Kernel');
   document.body.classList.toggle('is-private', !!a.private);
   $('#loadbar').classList.toggle('on', !!a.loading);
   const sh = $('#shield-btn');

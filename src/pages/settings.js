@@ -58,6 +58,7 @@ function render() {
 }
 
 function bind() {
+  $('#customize-toolbar').onclick = () => kern.call('customize-toolbar');
   for (const el of $$('[data-key]')) {
     const k = el.dataset.key;
     const num = el.hasAttribute('data-num');
