@@ -36,7 +36,7 @@ const DEFAULT_SETTINGS = {
   adblockAllow: [],
   // Downloads
   fastDownloads: true,
-  downloadConnections: 8,
+  downloadConnections: 12,
   downloadFolder: '',
   askWhereToSave: false,
   // Media
@@ -69,6 +69,8 @@ class Store {
     this._timers = {};
     const saved = this._read('settings.json', {});
     this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    // new download engine (0.9): 12 connections measured clearly faster than the old default of 8
+    if (!saved.dlEngine2) { if (saved.downloadConnections === 8 || saved.downloadConnections === undefined) this.settings.downloadConnections = 12; this.settings.dlEngine2 = true; }
     this.bookmarks = this._read('bookmarks.json', []);
     this.history = this._read('history.json', []);
     this.neverSave = this._read('never-save.json', []);

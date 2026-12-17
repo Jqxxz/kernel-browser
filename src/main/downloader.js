@@ -197,10 +197,16 @@ class Downloader extends EventEmitter {
       connections: 1, started: Date.now(), engine: 'kern', _ctrls: [], _last: { t: Date.now(), b: 0 } };
     this.items.set(id, i);
     this._emit(i);
+    let dog = null;
     try {
       const ctrl = new AbortController(); i._ctrls.push(ctrl);
+      // no answer / no data for 20 s -> fail with a clear message instead of hanging forever
+      let lastData = Date.now(), stalled = false;
+      dog = setInterval(() => { if (Date.now() - lastData > 20000) { stalled = true; ctrl.abort(); } }, 1000);
+      ctrl.signal.addEventListener('abort', () => { if (stalled) i.error = 'The server stopped responding'; });
       this.beforeFetch?.(url);
       const res = await ses.fetch(url, { headers: refererFor(url, referrer), signal: ctrl.signal });
+      lastData = Date.now();
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const name = sanitize(filename || filenameFromHeaders(res.headers, res.url || url, hint));
       i.savePath = uniquePath(saveDir, name); i.filename = path.basename(i.savePath);
@@ -209,6 +215,7 @@ class Downloader extends EventEmitter {
       const fh = await fsp.open(tmp, 'w');
       try {
         for await (const chunk of res.body) {
+          lastData = Date.now();
           await fh.write(chunk);
           i.received += chunk.length;
           this._speed(i); this._emit(i);
@@ -218,33 +225,85 @@ class Downloader extends EventEmitter {
       i.state = 'completed'; i.speed = 0; this._emit(i);
       this.emit('completed', this._public(i));
     } catch (e) {
-      if (i.state !== 'cancelled') { i.state = 'failed'; i.error = String(e.message || e); }
+      if (i.state !== 'cancelled') { i.state = 'failed'; i.error = i.error || String(e.message || e); }
       i.speed = 0; this._emit(i);
       try { if (i.savePath) await fsp.unlink(i.savePath + '.kerndl'); } catch {}
-    }
+    } finally { clearInterval(dog); }
     return id;
   }
 
-  // Parallel download in parts
+  // Parallel download in parts (like IDM / aria2):
+  //  - starts with a few big parts, and every connection that finishes takes over half of the biggest remaining
+  //    part ("work stealing") -> no waiting for one slow connection at the end
+  //  - a connection that delivers nothing for 15 s, or is far slower than the others, is replaced by a fresh one
+  //  - the server says "too many connections" (429/503) -> Kernel simply continues with fewer
+  //  - data is written in 1 MB blocks (fewer disk writes), always exactly where it belongs; pause/resume keeps it
   startSegmented(ses, { url, size, filename, saveDir, referrer, savePath, id: reuseId }) {
-    const s = this.getSettings();
-    const conns = Math.max(1, Math.min(32, Number(s.downloadConnections) || 8));
     const id = reuseId || crypto.randomUUID();
     savePath = savePath || uniquePath(saveDir, sanitize(filename));
-    const partSize = Math.ceil(size / conns);
-    const parts = [];
-    for (let k = 0; k < conns; k++) {
-      const start = k * partSize;
-      const end = Math.min(size - 1, start + partSize - 1);
-      if (start <= end) parts.push({ start, end, pos: start });
-    }
     const i = { id, url, filename: path.basename(savePath), savePath, total: size, received: 0, state: 'progressing', speed: 0,
-      connections: parts.length, started: Date.now(), engine: 'kern', _parts: parts, _ctrls: [], _ses: ses, _referrer: referrer,
-      _last: { t: Date.now(), b: 0 } };
+      connections: 0, started: Date.now(), engine: 'kern', _parts: [{ start: 0, end: size - 1, pos: 0 }], _ctrls: [], _ses: ses,
+      _referrer: referrer, _last: { t: Date.now(), b: 0 } };
     this.items.set(id, i);
     this._emit(i);
     this._runSegmented(i);
     return id;
+  }
+
+  _maxConns(i) {
+    const s = this.getSettings();
+    const want = Math.max(1, Math.min(32, Number(s.downloadConnections) || 12));
+    // no point in many connections for small files: at least ~2 MB per connection
+    return Math.max(1, Math.min(want, Math.floor(i.total / (2 * 1024 * 1024)) || 1, i._connCap || 32));
+  }
+
+  // next piece of work: an idle part, otherwise the second half of the part with the most work left
+  // (judged by time left, so slow connections hand over more). Returns 'wait' in the end game.
+  _nextPart(i) {
+    const idle = i._parts.find(p => !p.active && p.pos <= p.end);
+    if (idle) return idle;
+    const now = Date.now();
+    const rate = (p) => p._got / Math.max(0.5, (now - p._t0) / 1000) || 1;
+    let big = null, bigT = 0;
+    for (const p of i._parts) {
+      if (!p.active || p.pos > p.end) continue;
+      const t = (p.end - p.pos + 1) / rate(p);
+      if (t > bigT) { big = p; bigT = t; }
+    }
+    const MIN = 256 * 1024;
+    if (big && big.end - big.pos >= 2 * MIN) {
+      // the slower the current connection, the more of its rest goes to the new one
+      const best = Math.max(...i._parts.filter(p => p.active).map(rate));
+      const share = Math.min(0.85, Math.max(0.5, 1 - rate(big) / (rate(big) + best)));
+      const mid = big.end - Math.floor((big.end - big.pos) * share);
+      const part = { start: mid + 1, end: big.end, pos: mid + 1, _got: 0, _t0: now };
+      big.end = mid;
+      i._parts.push(part);
+      return part;
+    }
+    // end game: a connection that stalls (3 s without data) or crawls holds up the finish -> take its rest over
+    if (big && (now - big._lastData > 3000 || rate(big) < 0.2 * Math.max(...i._parts.filter(p => p.active).map(rate)))) {
+      big._kick = true; big._ctrl?.abort(); i._kicks = (i._kicks || 0) + 1;
+    }
+    return big ? 'wait' : null;
+  }
+
+  // one byte range: a direct connection first (no per-server limit, cookies + referrer carried over),
+  // the browser's own network stack if that doesn't work (proxies, special certificates)
+  async _openRange(i, p, signal) {
+    i._opened = (i._opened || 0) + 1;
+    const headers = { Range: `bytes=${p.pos}-${p.end}`, 'Accept-Encoding': 'identity', ...refererFor(i.url, i._referrer) };
+    if (i._transport !== 'chromium') {
+      try {
+        return await globalThis.fetch(i.url, { signal, redirect: 'follow',
+          headers: { ...headers, 'User-Agent': i._ua || '', ...(i._cookie ? { Cookie: i._cookie } : {}) } });
+      } catch (e) {
+        if (signal.aborted) throw e;
+        i._transport = 'chromium'; i._connCap = Math.min(i._connCap || 32, 6);
+      }
+    }
+    this.beforeFetch?.(i.url);
+    return i._ses.fetch(i.url, { headers, signal });
   }
 
   async _runSegmented(i) {
@@ -254,18 +313,51 @@ class Downloader extends EventEmitter {
       const existed = fs.existsSync(tmp);
       fh = await fsp.open(tmp, existed ? 'r+' : 'w');
       if (!existed || (await fh.stat()).size !== i.total) await fh.truncate(i.total);
-      i.state = 'progressing'; i._ctrls = [];
-      const tick = setInterval(() => { this._speed(i); this._emit(i); }, 300);
+      i.state = 'progressing'; i._ctrls = []; i._fatal = null;
+      if (i._ua === undefined) {
+        i._ua = i._ses.getUserAgent();
+        try { i._cookie = (await i._ses.cookies.get({ url: i.url })).map(c => `${c.name}=${c.value}`).join('; '); } catch { i._cookie = ''; }
+      }
+      for (const p of i._parts) { p.active = false; p._failed = 0; p._giveUp = false; }
+      i.received = i._parts.reduce((a, p) => a + (p.pos - p.start), 0);
+      const tick = setInterval(() => { this._speed(i); i.connections = i._parts.filter(p => p.active).length; this._emit(i); }, 300);
+      const worker = async () => {
+        for (;;) {
+          if (i.state !== 'progressing' || i._fatal) return;
+          const p = this._nextPart(i);
+          if (!p) return;
+          if (p === 'wait') { await new Promise(r => setTimeout(r, 150)); continue; }
+          p.active = true;
+          try { await this._runPart(i, p, fh); } finally { p.active = false; }
+          if (p._giveUp) { p._giveUp = false; return; } // this connection was refused: one connection fewer
+        }
+      };
       try {
-        await Promise.all(i._parts.map(p => this._runPart(i, p, fh)));
+        // start the connections one after another (a burst of 16 at once makes some servers refuse)
+        const workers = [];
+        for (let n = 0; n < this._maxConns(i); n++) {
+          workers.push(worker());
+          if (n < this._maxConns(i) - 1) await new Promise(r => setTimeout(r, 50));
+          if (i.state !== 'progressing') break;
+        }
+        await Promise.all(workers);
+        // a refused/failed connection may have left work behind: finish it with one connection
+        for (let n = 0; n < 10 && i.state === 'progressing' && !i._fatal && i._parts.some(p => p.pos <= p.end); n++) {
+          await new Promise(r => setTimeout(r, 1000 * n));
+          await worker();
+        }
       } finally { clearInterval(tick); }
+      if (i._fatal) throw i._fatal;
+      if (i.state !== 'progressing') throw new Error('stopped');
+      if (i._parts.some(p => p.pos <= p.end)) throw new Error('Download incomplete');
       await fh.close(); fh = null;
       await fsp.rename(tmp, i.savePath);
-      i.state = 'completed'; i.speed = 0; i.received = i.total;
+      i.state = 'completed'; i.speed = 0; i.received = i.total; i.connections = 0;
       this._emit(i);
       this.emit('completed', this._public(i));
     } catch (e) {
       try { await fh?.close(); } catch {}
+      i.connections = 0;
       if (i.state === 'paused') { i.speed = 0; this._emit(i); return; }
       if (i.state === 'cancelled') { try { await fsp.unlink(tmp); } catch {} this._emit(i); return; }
       i.state = 'failed'; i.error = String(e.message || e); i.speed = 0; this._emit(i);
@@ -273,29 +365,63 @@ class Downloader extends EventEmitter {
   }
 
   async _runPart(i, p, fh) {
-    let attempts = 0;
-    while (p.pos <= p.end) {
-      if (i.state !== 'progressing') throw new Error('stopped');
+    const BLOCK = 1024 * 1024;
+    while (p.pos <= p.end && i.state === 'progressing' && !i._fatal) {
       const ctrl = new AbortController(); i._ctrls.push(ctrl);
+      p._ctrl = ctrl; p._kick = false; p._got = 0; p._t0 = Date.now(); p._lastData = Date.now();
+      let buf = [], bufLen = 0, bufStart = p.pos, lastData = Date.now(), slow = false;
+      // write what has arrived (never past the end of the part: another connection may have taken the rest)
+      const flush = async () => {
+        if (!bufLen) return;
+        const data = Buffer.concat(buf, bufLen); buf = []; bufLen = 0;
+        const len = Math.max(0, Math.min(data.length, p.end - bufStart + 1));
+        if (len) await fh.write(data, 0, len, bufStart);
+        bufStart += len;
+      };
+      // watchdog: no data for 15 s -> drop this connection and reconnect
+      let got = 0;
+      const dog = setInterval(() => {
+        const now = Date.now();
+        if (now - lastData > 15000) { slow = true; i._stalls = (i._stalls || 0) + 1; ctrl.abort(); return; }
+        // (no killing of merely slow connections: on a busy line that only restarts TCP and loses speed;
+        //  the end game in _nextPart takes over the rest of a slow connection when it matters)
+      }, 1000);
       try {
-        this.beforeFetch?.(i.url);
-        const res = await i._ses.fetch(i.url, {
-          headers: { Range: `bytes=${p.pos}-${p.end}`, ...refererFor(i.url, i._referrer) },
-          signal: ctrl.signal,
-        });
+        const res = await this._openRange(i, p, ctrl.signal);
+        if (res.status === 429 || res.status === 503 || res.status === 403 && i._parts.filter(x => x.active).length > 1) {
+          // too many connections for this server: this one stops, the others carry on
+          try { await res.body?.cancel(); } catch {}
+          i._connCap = Math.max(1, i._parts.filter(x => x.active).length - 1);
+          p._giveUp = true; return;
+        }
         if (res.status !== 206) throw new Error('Server returned HTTP ' + res.status + ' instead of 206');
+        lastData = Date.now();
         for await (const chunk of res.body) {
-          const buf = Buffer.from(chunk);
-          const len = Math.min(buf.length, p.end - p.pos + 1);
-          await fh.write(buf, 0, len, p.pos);
-          p.pos += len; i.received += len;
+          lastData = Date.now();
+          const room = p.end - p.pos + 1;
+          if (room <= 0) break;
+          const c = chunk.length > room ? chunk.subarray(0, room) : chunk;
+          buf.push(Buffer.from(c.buffer, c.byteOffset, c.length)); bufLen += c.length;
+          p.pos += c.length; i.received += c.length; got += c.length; p._got += c.length; p._lastData = lastData;
+          if (bufLen >= BLOCK) await flush();
           if (p.pos > p.end) break;
         }
-        attempts = 0;
+        await flush();
+        if (p.pos > p.end) ctrl.abort(); // part done (it may have been shortened): close the connection
+        p._failed = 0;
       } catch (e) {
-        if (i.state !== 'progressing') throw e;
-        if (++attempts > 5) throw e;
-        await new Promise(r => setTimeout(r, 600 * attempts)); // wait briefly, then continue from the last position
+        await flush().catch(() => {});
+        // keep counting exactly what is on disk
+        if (bufStart < p.pos) { i.received -= p.pos - bufStart; p.pos = bufStart; }
+        if (i.state !== 'progressing') return;
+        if (p._kick) return;  // another connection takes over the rest of this part
+        if (slow) continue;   // replaced a stalled/slow connection: reconnect right away
+        p._failed = (p._failed || 0) + 1; i._errs = (i._errs || 0) + 1; i._lastErr = String(e.message || e);
+        if (p._failed > 8) { i._fatal = e; return; }
+        await new Promise(r => setTimeout(r, Math.min(8000, 500 * 2 ** (p._failed - 1)))); // then continue from the last byte
+      } finally {
+        clearInterval(dog);
+        i._ctrls = i._ctrls.filter(c => c !== ctrl);
       }
     }
   }
