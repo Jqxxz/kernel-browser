@@ -295,6 +295,11 @@ function renderToolbar() {
   sec.title = internal ? 'Internal page' : a.secure ? 'Connection is secure' : 'Connection is NOT secure';
   applyIcons($('#omnibox'));
   $('#private-badge').hidden = !a.private;
+  const tr = a.translate || {};
+  const tb = $('#translate-btn');
+  tb.hidden = !(tr.offer || tr.on);
+  tb.classList.toggle('on', !!tr.on);
+  tb.title = tr.on ? 'Translated – click for options' : 'Translate this page';
   const at = state.tabs.find(x => x.id === state.activeId);
   $('#titlebar-text').textContent = a.url.startsWith('kernel://newtab') ? 'Kernel' : ((at && at.title) || prettyUrl(a.url) || 'Kernel');
   document.body.classList.toggle('is-private', !!a.private);
@@ -352,6 +357,7 @@ $('#dl-btn').onclick = () => togglePanel('downloads');
 $('#pw-btn').onclick = () => api.call('passwords');
 $('#ext-btn').onclick = () => { const r = $('#ext-btn').getBoundingClientRect(); api.call('ext-menu', { x: r.left, y: r.top, w: r.width, h: r.height }); };
 $('#shot-btn').onclick = () => api.call('screenshot');
+$('#translate-btn').onclick = () => { const r = $('#translate-btn').getBoundingClientRect(); api.call('translate-menu', { x: r.left, y: r.top, w: r.width, h: r.height }); };
 $('#link-btn').onclick = () => api.call('copy-link');
 $('#bm-all').onclick = () => api.call('open-settings', 'bookmarks');
 

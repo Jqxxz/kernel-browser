@@ -260,7 +260,7 @@ function wireTab(tab) {
   wc.on('page-title-updated', update);
   wc.on('did-navigate', (_e, url) => {
     if (STORE_DETAIL.test(url) && !tab.private && tab.id === activeId) sendUi('toast', { text: 'Add this extension to Kernel?', action: 'Add', cmd: 'ext-install', arg: url, ms: 12000 });
-    tab.url = url; tab.favicon = ''; tab.hasVideo = false;
+    tab.url = url; tab.favicon = ''; tab.hasVideo = false; tab.lang = ''; tab.translate = null;
     media.reset(wc.id);
     adblock.setPage(wc.id, url);
     update();
@@ -418,7 +418,8 @@ function sendTabs() {
         id: a.id, url: a.url, canBack: !!a.wc?.navigationHistory.canGoBack(), canForward: !!a.wc?.navigationHistory.canGoForward(),
         loading: a.loading, bookmarked: store.bookmarks.some(b => b.url === a.url), mediaCount: a.wc ? media.count(a.wc.id) : 0, private: !!a.private,
         blocked: a.wc ? adblock.count(a.wc.id) : 0, shield: S().adblock ? (adblock.allowed(Store.hostOf(a.url)) ? 'off' : 'on') : 'disabled',
-        ytdlpSite: MediaSniffer.siteNeedsYtDlp(a.url) || !!a.hasVideo, zoom: a.wc ? Math.round(a.wc.getZoomFactor() * 100) : 100,
+        ytdlpSite: MediaSniffer.siteNeedsYtDlp(a.url) || !!a.hasVideo,
+        translate: { offer: translateOffered(a), on: !!a.translate?.on, busy: !!a.translate?.busy, from: a.translate?.from || a.lang || '' }, zoom: a.wc ? Math.round(a.wc.getZoomFactor() * 100) : 100,
         passwordPrompt: pendingPw.get(a.id) || null, secure: /^https:|^kernel:/.test(a.url),
       } : null,
     });
@@ -563,6 +564,7 @@ function pageContextMenu(tab, p) {
     items.push({ label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() });
     items.push({ label: 'Reload', click: () => wc.reload() });
     items.push({ type: 'separator' });
+    if (/^https?:/.test(tab.url)) items.push({ label: tab.translate?.on ? 'Show original' : `Translate to ${langName(translateTarget())}`, click: () => translatePage(tab) });
     items.push({ label: 'Save page as …', click: () => savePage(tab) });
     items.push({ label: 'Show media on this page', click: () => sendUi('toggle-panel', 'media') });
     items.push({ label: 'View page source', click: () => createTab('view-source:' + tab.url, { index: idx() }) });
@@ -599,9 +601,85 @@ async function screenshot() {
   sendUi('toast', { text: 'Screenshot saved and copied', action: 'Show', path: file });
 }
 
-function translatePage(t) {
+// ---------------- Translate ----------------
+// In-page translation (web-preload swaps the text); the text goes to Google's public translate endpoint.
+// Backup: open the page through Google Translate in a new tab.
+const LANGS = ['en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'tr', 'ru', 'uk', 'sv', 'da', 'no', 'fi', 'cs', 'el', 'ro', 'hu', 'ar', 'he', 'hi', 'zh-CN', 'ja', 'ko', 'id', 'vi', 'th'];
+const langBase = (l) => String(l || '').toLowerCase().split(/[-_]/)[0];
+function langName(code) { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch { return code; } }
+function translateTarget() { return S().translateTo || 'en'; }
+function translateOffered(t) {
+  const l = langBase(t?.lang);
+  return !!l && l !== langBase(translateTarget()) && S().translateOffer !== false && !(S().translateNever || []).includes(l);
+}
+function translatePage(t, on) {
+  if (!t?.wc || !/^https?:/.test(t.url)) return;
+  const active = !!t.translate?.on;
+  if (on === undefined) on = !active;
+  t.wc.send('kernel:translate', on ? translateTarget() : null);
+}
+function translateInGoogle(t) {
   if (!t || !/^https?:/.test(t.url)) return;
-  createTab('https://translate.google.com/translate?sl=auto&tl=en&u=' + encodeURIComponent(t.url), { index: tabs.indexOf(t) + 1, private: t.private });
+  createTab(`https://translate.google.com/translate?sl=auto&tl=${encodeURIComponent(translateTarget())}&u=` + encodeURIComponent(t.url), { index: tabs.indexOf(t) + 1, private: t.private });
+}
+const trCache = new Map();
+let trBusy = 0; const trWaiters = [];
+async function translateTexts(texts, tl) {
+  const out = new Array(texts.length); const need = [];
+  texts.forEach((x, i) => { const c = trCache.get(tl + '\u0001' + x); if (c) { out[i] = c.t; } else need.push(i); });
+  let from = '';
+  if (need.length) {
+    // at most 3 requests at the same time (all tabs together), polite to the service
+    while (trBusy >= 3) await new Promise(r => trWaiters.push(r));
+    trBusy++;
+    try {
+      // format=html: paragraphs come with their links/bold marked, the service keeps the marks in place
+      const url = `https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&format=html`;
+      const body = new URLSearchParams(); for (const i of need) body.append('q', texts[i]);
+      let j = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        adblock?.exempt(url);
+        const res = await net.fetch(url, { method: 'POST', body: body.toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } });
+        if (res.status === 429 || res.status >= 500) { await new Promise(r => setTimeout(r, 800 * 2 ** attempt)); continue; }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        j = await res.json(); break;
+      }
+      if (!j) throw new Error('busy');
+      if (need.length === 1 && typeof j[0] === 'string') j = [[j[0], j[1]]];
+      const langs = {};
+      need.forEach((i, k) => {
+        const e = j[k]; const t = Array.isArray(e) ? e[0] : e; const l = Array.isArray(e) ? e[1] : '';
+        if (typeof t === 'string') { out[i] = t; if (l) langs[l] = (langs[l] || 0) + texts[i].length; }
+        if (typeof t === 'string' && texts[i].length < 400) trCache.set(tl + '\u0001' + texts[i], { t });
+      });
+      from = Object.entries(langs).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      if (trCache.size > 20000) trCache.clear();
+    } finally { trBusy--; trWaiters.shift()?.(); }
+  }
+  return { texts: out, from };
+}
+function translateMenu(anchor) {
+  const t = activeTab(); if (!t?.wc) return;
+  const st = t.translate || {};
+  const to = translateTarget(), toName = langName(to);
+  const from = langBase(st.from || t.lang), fromName = from ? langName(from) : '';
+  const set = (patch) => { store.setSettings(patch); broadcastSettings(); sendTabs(); };
+  const always = S().translateAlways || [], never = S().translateNever || [];
+  const tpl = [
+    st.on ? { label: 'Show original', click: () => translatePage(t, false) } : { label: `Translate to ${toName}`, click: () => translatePage(t, true) },
+    { type: 'separator' },
+  ];
+  if (from && from !== langBase(to)) {
+    tpl.push({ label: `Always translate ${fromName}`, type: 'checkbox', checked: always.includes(from),
+      click: (mi) => set({ translateAlways: mi.checked ? [...new Set([...always, from])] : always.filter(x => x !== from), translateNever: never.filter(x => x !== from) }) });
+    tpl.push({ label: `Never offer for ${fromName}`, type: 'checkbox', checked: never.includes(from),
+      click: (mi) => set({ translateNever: mi.checked ? [...new Set([...never, from])] : never.filter(x => x !== from), translateAlways: always.filter(x => x !== from) }) });
+    tpl.push({ type: 'separator' });
+  }
+  tpl.push({ label: 'Translate into', submenu: LANGS.map(l => ({ label: langName(l), type: 'radio', checked: l === to,
+    click: () => { set({ translateTo: l }); if (t.translate?.on) { t.wc.send('kernel:translate', null); setTimeout(() => t.wc.send('kernel:translate', l), 50); } } })) });
+  tpl.push({ label: 'Open in Google Translate', click: () => translateInGoogle(t) });
+  Menu.buildFromTemplate(tpl).popup({ window: win, x: anchor ? Math.round(anchor.x) : undefined, y: anchor ? Math.round(anchor.y + anchor.h) : undefined });
 }
 
 function engineMenu() {
@@ -1162,6 +1240,9 @@ function setupIpc() {
       }
       case 'tab-menu': tabMenu(a[0]); return;
       case 'main-menu': mainMenu(); return;
+      case 'translate-menu': translateMenu(a[0]); return;
+      case 'translate-toggle': translatePage(t); return;
+      case 'translate-google': translateInGoogle(t); return;
       case 'shield-menu': shieldMenu(); return;
       case 'new-private': createTab(S().homePage, { private: true }); return;
       case 'show-file': shell.showItemInFolder(a[0]); return;
@@ -1389,6 +1470,33 @@ function setupIpc() {
   ipcMain.handle('web:page-config', (e) => ({ mediaAuto: !!S().mediaSniffer, instantLinks: turbo() && S().instantLinks !== false && !tabByWc(e.sender)?.private }));
   ipcMain.on('web:media-duration', (e, url, seconds, height) => {
     if (typeof url === 'string' && tabByWc(e.sender)) media.setDuration(e.sender.id, url, Number(seconds) || 0, Number(height) || 0);
+  });
+  // translation
+  ipcMain.handle('web:translate', async (e, texts, tl) => {
+    const tab = tabByWc(e.sender);
+    if (!tab || !Array.isArray(texts) || texts.length > 200 || typeof tl !== 'string' || !/^[a-zA-Z-]{2,8}$/.test(tl)) return null;
+    const clean = texts.filter(x => typeof x === 'string').map(x => x.slice(0, 5000));
+    if (clean.reduce((a, x) => a + x.length, 0) > 20000) return null;
+    try { return await translateTexts(clean, tl); }
+    catch (err) { return { error: String(err.message || err) }; }
+  });
+  ipcMain.handle('web:page-lang', (e, lang) => {
+    const tab = tabByWc(e.sender); if (!tab) return null;
+    tab.lang = typeof lang === 'string' ? lang.slice(0, 12) : '';
+    sendTabs();
+    const l = langBase(tab.lang);
+    return l && l !== langBase(translateTarget()) && (S().translateAlways || []).includes(l) ? translateTarget() : null;
+  });
+  ipcMain.on('web:translate-state', (e, st) => {
+    const tab = tabByWc(e.sender); if (!tab || !st) return;
+    const was = tab.translate?.on;
+    tab.translate = { on: !!st.on && !st.same, busy: !!st.busy, from: String(st.from || '').slice(0, 12) };
+    if (tab.id === activeId) {
+      if (st.same) sendUi('toast', { text: `This page is already in ${langName(translateTarget())}.` });
+      else if (st.error) sendUi('toast', { text: 'Translation service is busy right now.', action: 'Open in Google Translate', cmd: 'translate-google', ms: 8000 });
+      else if (st.on && !st.busy && st.from && !was?.from) sendUi('toast', { text: `Translated from ${langName(langBase(st.from))}`, action: 'Show original', cmd: 'translate-toggle', ms: 6000 });
+    }
+    sendTabs();
   });
   // the page has video players (even ones that load their file only on click) -> offer "Download video"
   ipcMain.on('web:has-video', (e) => { const t = tabByWc(e.sender); if (t && !t.hasVideo) { t.hasVideo = true; sendTabs(); } });
@@ -1621,7 +1729,7 @@ function mainMenu() {
       { label: 'Download videos & images', accelerator: 'CmdOrCtrl+Shift+M', enabled: web, click: () => sendUi('toggle-panel', 'media') },
       { label: 'Screenshot', accelerator: 'CmdOrCtrl+Shift+S', enabled: !!t?.wc, click: screenshot },
       { label: 'Copy link', enabled: web, click: () => { clipboard.writeText(t.url); sendUi('toast', { text: 'Link copied' }); } },
-      { label: 'Translate', enabled: web, click: () => translatePage(t) },
+      { label: t?.translate?.on ? 'Show original' : `Translate to ${langName(translateTarget())}`, enabled: web, click: () => translatePage(t) },
       { label: 'Picture in picture', enabled: !!t?.wc, click: () => pictureInPicture(t.wc) },
       { type: 'separator' },
       { label: 'Print …', accelerator: 'CmdOrCtrl+P', click: () => t?.wc?.print() },

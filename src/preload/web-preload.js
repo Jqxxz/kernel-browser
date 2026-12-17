@@ -332,6 +332,179 @@ if (location.protocol === 'kernel:') {
   let playT = null;
   document.addEventListener('play', () => { if (!mediaAuto) return; clearTimeout(playT); playT = setTimeout(scanMedia, 400); }, true);
   ipcRenderer.on('kernel:scan-media', () => scanMedia());
+  // ---------------- Translate page (in place, like Chrome) ----------------
+  // Only text is swapped: layout, links, logins and scripts keep working. Whole paragraphs are translated
+  // (links and bold text inside them stay the same elements), what's on screen first, the rest as it
+  // comes near the screen. New content (infinite scroll, single-page apps) follows automatically.
+  const TR = { on: false, to: 'en', from: '', restore: new Map(), ours: new WeakSet(), units: new WeakSet(), retries: new WeakMap(), val: new WeakMap(),
+    pending: new Map(), queue: [], inflight: 0, timer: null, io: null, mo: null, title: null, cache: new Map(), checked: false };
+  const TR_SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'TEXTAREA', 'KBD', 'SAMP', 'VAR', 'SVG', 'MATH', 'TEMPLATE', 'CANVAS', 'KERNEL-LOGIN']);
+  const TR_INLINE = new Set(['A', 'B', 'I', 'EM', 'STRONG', 'SPAN', 'SMALL', 'SUP', 'SUB', 'MARK', 'ABBR', 'CITE', 'Q', 'U', 'S', 'TIME', 'FONT', 'BDI', 'DFN', 'INS', 'DEL']);
+  const trSkipCache = new WeakMap();
+  function trSkipped(el) {
+    if (!el) return true;
+    if (trSkipCache.has(el)) return trSkipCache.get(el);
+    let r = TR_SKIP.has(el.tagName) || el.isContentEditable || el.getAttribute('translate') === 'no' || el.classList.contains('notranslate');
+    if (!r && el.parentElement) r = trSkipped(el.parentElement);
+    trSkipCache.set(el, r);
+    return r;
+  }
+  const trWorthy = (s) => { const t = (s || '').trim(); return t.length >= 2 && /\p{L}/u.test(t) || /[぀-鿿가-힯]/.test(t); };
+  const trEsc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const trParse = (html) => new DOMParser().parseFromString('<body>' + html, 'text/html').body;
+  // a simple inline element: <a>, <b> ... holding only text
+  const trSimple = (el) => TR_INLINE.has(el.tagName) && !el.firstElementChild && !trSkipped(el);
+  // paragraph-like element whose content is text + simple inline elements -> translated as one piece
+  function trUnitOf(textNode) {
+    let p = textNode.parentElement;
+    if (p && trSimple(p) && p.parentElement) p = p.parentElement;
+    if (!p || p === document.body || p.childNodes.length > 60) return null;
+    for (const c of p.children) if (!trSimple(c)) return null;
+    return p.textContent.length <= 4000 ? p : null;
+  }
+  // items: something with text to translate. src() = HTML sent to the service, apply(html) puts the result in
+  function textItem(n) {
+    const v = n.nodeValue, t = v.trim(), lead = v.slice(0, v.indexOf(t)), trail = v.slice(v.indexOf(t) + t.length);
+    return { key: n, src: () => trEsc(t), alive: () => n.isConnected && n.nodeValue === v,
+      apply: (h) => { const x = lead + trParse(h).textContent + trail; TR.restore.set(n, () => { if (n.isConnected) n.nodeValue = v; }); TR.ours.add(n); TR.val.set(n, x); n.nodeValue = x; } };
+  }
+  function unitItem(el) {
+    const kids = [...el.childNodes];
+    const inl = kids.filter(c => c.nodeType === 1);
+    const texts = inl.map(c => c.textContent);
+    const html = kids.map(c => c.nodeType === 3 ? trEsc(c.nodeValue) : c.nodeType === 1 ? `<${c.tagName.toLowerCase()} i="${inl.indexOf(c)}">${trEsc(c.textContent)}</${c.tagName.toLowerCase()}>` : '').join('');
+    return { key: el, src: () => html.trim(), alive: () => el.isConnected && el.childNodes.length === kids.length,
+      apply: (h) => {
+        const body = trParse(h); const used = new Set(); const out = [];
+        for (const c of body.childNodes) {
+          if (c.nodeType === 3) { const t = document.createTextNode(c.nodeValue); TR.ours.add(t); out.push(t); }
+          else if (c.nodeType === 1 && c.hasAttribute('i')) {
+            const k = +c.getAttribute('i'); const orig = inl[k];
+            if (!orig || used.has(k)) continue;
+            used.add(k); orig.textContent = c.textContent; if (orig.firstChild) TR.ours.add(orig.firstChild); out.push(orig);
+          } else if (c.nodeType === 1) { const t = document.createTextNode(c.textContent); TR.ours.add(t); out.push(t); }
+        }
+        if (used.size !== inl.length) return; // the service lost a link -> keep the original rather than break it
+        // keep the spacing around the paragraph as it was
+        const first = kids.find(c => c.nodeType === 3), lead = first && first === kids[0] ? first.nodeValue.match(/^\s*/)[0] : '';
+        if (lead && out[0]?.nodeType === 3) out[0].nodeValue = lead + out[0].nodeValue.replace(/^\s+/, '');
+        TR.restore.set(el, () => { if (!el.isConnected) return; inl.forEach((c, i) => { c.textContent = texts[i]; }); el.replaceChildren(...kids); });
+        TR.units.add(el);
+        el.replaceChildren(...out);
+      } };
+  }
+  function attrItem(el, a) {
+    const v = el.getAttribute(a) || '';
+    return { key: el, src: () => trEsc(v.trim()), alive: () => el.isConnected,
+      apply: (h) => { TR.restore.set(el, () => el.setAttribute(a, v)); el.setAttribute(a, trParse(h).textContent); } };
+  }
+  function trCollect(root) {
+    if (!TR.on || !root) return;
+    const seen = new Set();
+    const add = (el, item) => { let l = TR.pending.get(el); if (!l) { l = []; TR.pending.set(el, l); TR.io.observe(el); } l.push(item); };
+    const take = (n) => {
+      if (TR.ours.has(n) || !trWorthy(n.nodeValue) || trSkipped(n.parentElement)) return;
+      const u = trUnitOf(n);
+      if (u) { if (!seen.has(u) && !TR.units.has(u) && !TR.restore.has(u)) { seen.add(u); add(u, unitItem(u)); } return; }
+      if (!TR.restore.has(n)) add(n.parentElement, textItem(n));
+    };
+    if (root.nodeType === 3) return take(root);
+    if (root.nodeType !== 1 || trSkipped(root)) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) take(n);
+    if (root.querySelectorAll) for (const el of root.querySelectorAll('[placeholder]')) if (!TR.restore.has(el) && trWorthy(el.getAttribute('placeholder')) && !trSkipped(el)) add(el, attrItem(el, 'placeholder'));
+  }
+  // what just came on screen goes to the front of the queue
+  function trEnqueue(items) {
+    const fresh = [];
+    for (const it of items) { const hit = TR.cache.get(it.src()); if (hit !== undefined) { if (hit !== it.src()) it.apply(hit); } else fresh.push(it); }
+    if (!fresh.length) return;
+    TR.queue = fresh.concat(TR.queue);
+    if (!TR.timer) TR.timer = setTimeout(trFlush, 30);
+  }
+  function trFlush() {
+    TR.timer = null;
+    while (TR.on && TR.queue.length && TR.inflight < 3) {
+      const batch = []; let chars = 0;
+      while (TR.queue.length && batch.length < 80 && chars < 4500) { const it = TR.queue.shift(); if (!it.alive()) continue; batch.push(it); chars += it.src().length; }
+      if (!batch.length) break;
+      const texts = [...new Set(batch.map(it => it.src()))];
+      TR.inflight++;
+      ipcRenderer.invoke('web:translate', texts, TR.to).then((r) => {
+        if (!TR.on || !r) return;
+        if (r.error) { trState({ error: r.error }); return; }
+        if (!TR.checked) {
+          TR.checked = true; TR.from = r.from || TR.from;
+          // already in the target language: nothing to do
+          if (TR.from && TR.from.split('-')[0] === TR.to.split('-')[0]) { trStop(); trState({ same: true }); return; }
+          trState({});
+        }
+        texts.forEach((t, i) => { if (r.texts[i] != null) TR.cache.set(t, r.texts[i]); });
+        for (const it of batch) {
+          if (!it.alive()) continue;
+          const tr = TR.cache.get(it.src());
+          if (tr != null && tr !== it.src()) { try { it.apply(tr); } catch {} }
+        }
+      }).catch(() => {}).finally(() => { TR.inflight--; if (TR.queue.length && !TR.timer) TR.timer = setTimeout(trFlush, 0); });
+    }
+  }
+  function trState(extra) { ipcRenderer.send('web:translate-state', { on: TR.on, from: TR.from, to: TR.to, ...extra }); }
+  function trStart(to) {
+    if (TR.on || !document.body) return;
+    TR.on = true; TR.to = to || 'en'; TR.checked = false; TR.cache.clear();
+    TR.io = new IntersectionObserver((entries) => {
+      const items = [];
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        TR.io.unobserve(e.target);
+        const l = TR.pending.get(e.target); TR.pending.delete(e.target);
+        if (l) items.push(...l);
+      }
+      if (items.length) trEnqueue(items);
+    }, { rootMargin: '1000px 0px' });
+    TR.mo = new MutationObserver((muts) => {
+      for (const m of muts) {
+        if (m.type === 'childList') { for (const n of m.addedNodes) if (!TR.ours.has(n) && !(n.nodeType === 1 && TR.units.has(n.parentElement) && TR_INLINE.has(n.tagName))) trCollect(n); }
+        else if (m.type === 'characterData') {
+          const n = m.target;
+          if (TR.val.get(n) === n.nodeValue || (TR.ours.has(n) && !TR.restore.has(n))) continue; // our own change
+          if (!trWorthy(n.nodeValue) || trSkipped(n.parentElement)) continue;
+          // the page put its own text back (frameworks re-render): translate again, but not endlessly
+          const c = (TR.retries.get(n) || 0) + 1; TR.retries.set(n, c);
+          if (c <= 3) { TR.restore.delete(n); TR.ours.delete(n); trCollect(n); }
+        }
+      }
+    });
+    TR.mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+    TR.title = document.title;
+    if (trWorthy(document.title)) {
+      const v = document.title;
+      trEnqueue([{ key: 'title', src: () => trEsc(v.trim()), alive: () => TR.on, apply: (h) => { document.title = trParse(h).textContent; } }]);
+    }
+    trCollect(document.body);
+    trState({ busy: true });
+  }
+  function trStop() {
+    if (!TR.on) return;
+    TR.on = false;
+    clearTimeout(TR.timer); TR.timer = null; TR.queue = [];
+    TR.mo?.disconnect(); TR.io?.disconnect(); TR.pending.clear();
+    for (const fn of [...TR.restore.values()].reverse()) { try { fn(); } catch {} }
+    TR.restore.clear(); TR.ours = new WeakSet(); TR.units = new WeakSet(); TR.val = new WeakMap();
+    if (TR.title != null) document.title = TR.title;
+  }
+  ipcRenderer.on('kernel:translate', (_e, to) => { if (to) trStart(to); else { trStop(); trState({}); } });
+  // page language (for the translate button) + "always translate"
+  function pageLang() {
+    const l = document.documentElement.getAttribute('lang') || document.querySelector('meta[http-equiv="content-language" i]')?.content || '';
+    return l.trim().toLowerCase().split(/[,;\s]/)[0];
+  }
+  if (window === window.top && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('DOMContentLoaded', () => {
+      ipcRenderer.invoke('web:page-lang', pageLang()).then((auto) => { if (auto) trStart(auto); }).catch(() => {});
+    }, { once: true });
+  }
+
   // length of videos only seen in the network traffic: load just their metadata (a few KB), 3 at a time
   ipcRenderer.on('kernel:media-durations', async (_e, items) => {
     const probe = (it) => new Promise((resolve) => {

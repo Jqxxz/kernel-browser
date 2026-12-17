@@ -52,6 +52,10 @@ const DEFAULT_SETTINGS = {
   accent: '#8b7cf6',
   toolbar: { media: true, extensions: true, passwords: true, screenshot: false, copyLink: false, downloads: true },
   showHomeButton: false,
+  translateTo: 'en',                 // language pages are translated into
+  translateOffer: true,              // translate button for pages in other languages
+  translateAlways: [],               // languages translated automatically
+  translateNever: [],                // languages never offered
   tabsPosition: 'top',               // top | left | right
   toolbarPosition: 'top',            // top | bottom
   density: 'normal',                 // normal | compact

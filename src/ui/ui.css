@@ -114,6 +114,7 @@ button { font: inherit; color: inherit; }
 #security svg.ico { width: 18px; height: 18px; }
 #security.insecure { color: var(--danger); }
 #star.on svg.ico { fill: var(--accent); stroke: var(--accent); }
+#translate-btn.on { color: var(--accent); }
 .badge-btn { font-size: 11px; color: var(--muted); padding: 1px 6px; border: 1px solid var(--border); border-radius: 10px; cursor: default; }
 .badge-btn:empty { display: none; }
 #media-btn .count { position: absolute; right: 2px; top: 2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; font-size: 9.5px;
