@@ -67,6 +67,8 @@ async function install(info, onProgress) {
       `:wait`,
       `tasklist /FI "PID eq ${process.pid}" | find "${process.pid}" >nul && (timeout /t 1 /nobreak >nul & goto wait)`,
       `robocopy "${src}" "${target}" /MIR /XF *.ico /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul`,
+      // /XF *.ico keeps the user's shortcut icons next to Kernel.exe - but the logo inside the app must come along
+      `robocopy "${path.join(src, 'resources')}" "${path.join(target, 'resources')}" *.ico /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul`,
       `start "" "${path.join(target, 'Kernel.exe')}"`,
     ].join('\r\n'));
     spawn('cmd.exe', ['/c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
