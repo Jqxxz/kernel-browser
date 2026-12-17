@@ -814,7 +814,10 @@ function setupSession(ses) {
     sendUi('toggle-panel', 'downloads-open');
   });
 
-  const ALWAYS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock', 'window-management']);
+  // granted without asking. storage-access: an embedded site (Google sign-in, YouTube, comments ...) asks for its own
+  // cookies - Kernel doesn't block those anyway, so the question only got in the way (it came on every visit)
+  const ALWAYS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock', 'window-management',
+    'storage-access', 'top-level-storage-access', 'speaker-selection']);
   const NAMES = { media: 'camera/microphone', geolocation: 'your location', notifications: 'notifications', midi: 'MIDI devices',
     midiSysex: 'MIDI devices', 'clipboard-read': 'read the clipboard', 'display-capture': 'capture the screen', idleDetection: 'idle detection' };
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
