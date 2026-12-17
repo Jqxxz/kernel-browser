@@ -122,7 +122,7 @@ if (location.protocol === 'kernel:') {
   }
 
   // ---------- Sign-in popup top right (own, sealed shadow DOM) ----------
-  let popup = null, info = null, closedHere = false, autoDone = false;
+  let popup = null, info = null, closedHere = false, autoDone = false, toast = null;
   const CSS = `
     :host { all: initial; }
     *, *::before, *::after { box-sizing: border-box; }
@@ -148,7 +148,24 @@ if (location.protocol === 'kernel:') {
     .fill:hover { color: #fff; background: rgba(255,255,255,.06); }`;
   function closePopup(remember) {
     if (popup) { popup.remove(); popup = null; }
-    if (remember) { closedHere = true; ipcRenderer.send('web:pw-dismiss'); }
+    if (remember) closedHere = true;   // only for this page; on the next visit Kernel offers it again
+  }
+  // small notice in the corner while Kernel signs in automatically
+  function signingIn(user) {
+    if (toast || !document.documentElement) return;
+    const host = document.createElement('kernel-login');
+    const root = host.attachShadow({ mode: 'closed' });
+    const st = document.createElement('style');
+    st.textContent = ':host{all:initial}.b{position:fixed;top:12px;right:12px;z-index:2147483647;display:flex;align-items:center;gap:9px;padding:10px 14px;border-radius:10px;' +
+      'background:#16161a;border:1px solid #2c2c33;color:#ececf1;font:13px "Segoe UI",system-ui,sans-serif;box-shadow:0 10px 28px rgba(0,0,0,.45)}' +
+      '.k{width:18px;height:18px;border-radius:5px;background:#8b7cf6;color:#0c0c0f;font-weight:800;font-size:11px;display:grid;place-items:center}';
+    const b = document.createElement('div'); b.className = 'b';
+    const k = document.createElement('div'); k.className = 'k'; k.textContent = 'K';
+    const t = document.createElement('span'); t.textContent = 'Signing in as ' + (user || 'your account') + ' …';
+    b.append(k, t); root.append(st, b);
+    document.documentElement.appendChild(host);
+    toast = host;
+    setTimeout(() => { host.remove(); toast = null; }, 3500);
   }
   function showPopup() {
     if (popup || !info || !document.documentElement) return;
@@ -173,9 +190,10 @@ if (location.protocol === 'kernel:') {
       const f = document.createElement('button'); f.className = 'fill'; f.textContent = 'Fill'; f.title = 'Fill in only, do not submit';
       const go = document.createElement('button'); go.className = 'go'; go.textContent = 'Sign in';
       // only real user clicks – the web page itself can't trigger this
-      f.addEventListener('click', (e) => { if (!e.isTrusted) return; e.stopPropagation(); closePopup(false); login(c, false); });
-      go.addEventListener('click', (e) => { if (!e.isTrusted) return; e.stopPropagation(); closePopup(false); login(c, true); });
-      row.addEventListener('click', (e) => { if (!e.isTrusted) return; closePopup(false); login(c, true); });
+      const use = (submit) => { closePopup(false); ipcRenderer.send('web:pw-used', c.username); login(c, submit); };
+      f.addEventListener('click', (e) => { if (!e.isTrusted) return; e.stopPropagation(); use(false); });
+      go.addEventListener('click', (e) => { if (!e.isTrusted) return; e.stopPropagation(); use(true); });
+      row.addEventListener('click', (e) => { if (!e.isTrusted) return; use(true); });
       row.append(av, who, f, go);
       list.appendChild(row);
     }
@@ -184,20 +202,49 @@ if (location.protocol === 'kernel:') {
     document.documentElement.appendChild(host);
     popup = host;
   }
+  let checking = false;
   async function checkLogin() {
-    if (closedHere) return;
+    if (closedHere || checking) return;
     const hasPw = loginPw().length > 0;
     if (!hasPw && !userOnlyField()) { closePopup(false); return; }
-    if (!info) info = await ipcRenderer.invoke('web:pw-query');
-    if (!info || !info.creds.length) return;
-    // second step of a login the user just started: fill in the password and submit
-    if (info.auto !== null && hasPw && !autoDone) {
-      const c = info.creds.find(x => x.username === info.auto) || (info.creds.length === 1 ? info.creds[0] : null);
-      if (c) { autoDone = true; ipcRenderer.send('web:pw-auto-used'); login(c, true); return; }
-    }
-    if (info.dismissed) return;
-    showPopup();
+    checking = true;
+    try {
+      if (!info) info = await ipcRenderer.invoke('web:pw-query');
+      if (!info || !info.creds.length) return;
+      // second step of a login the user just started: fill in the password and submit
+      if (info.auto !== null && hasPw && !autoDone) {
+        const c = info.creds.find(x => x.username === info.auto) || (info.creds.length === 1 ? info.creds[0] : null);
+        if (c) { autoDone = true; ipcRenderer.send('web:pw-auto-used'); login(c, true); return; }
+      }
+      // automatic: the only saved account (or the one used last) is filled in right away –
+      // and Kernel signs in by itself, once. If the same site shows the login again soon after
+      // (wrong password, captcha ...), it only fills in and shows the popup: never a login loop.
+      const c = info.creds.length === 1 ? info.creds[0] : info.creds.find(x => x.lastUsed) || null;
+      if (c && !autoDone) {
+        autoDone = true;
+        if (info.autoSignIn && !info.recentAuto) {
+          ipcRenderer.send('web:pw-auto-submit');
+          signingIn(c.username);
+          login(c, true);
+          return;
+        }
+        login(c, false);
+      }
+      showPopup();
+    } finally { checking = false; }
   }
+  // login forms that appear later (single-page apps, pop-up dialogs): watch the page for a short while
+  function watchForLogin(ms = 20000) {
+    if (!window.MutationObserver || !document.documentElement) return;
+    let t = null;
+    const mo = new MutationObserver(() => {
+      if (t) return;
+      t = setTimeout(() => { t = null; if (document.querySelector('input[type="password"], input[autocomplete~="username"], input[type="email"]')) checkLogin(); }, 300);
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(() => mo.disconnect(), ms);
+  }
+  ipcRenderer.on('kernel:check-login', () => { closedHere = false; checkLogin(); watchForLogin(10000); });
 
   // ---------------- Media in the DOM ----------------
   const sent = new Set();
@@ -262,6 +309,7 @@ if (location.protocol === 'kernel:') {
   const run = () => idle(() => { checkLogin(); if (mediaAuto) scanMedia(); }, { timeout: 1500 });
   window.addEventListener('DOMContentLoaded', run, { once: true });
   window.addEventListener('load', () => { run(); setTimeout(checkLogin, 1500); setTimeout(checkLogin, 4000); }, { once: true });
+  window.addEventListener('DOMContentLoaded', () => watchForLogin(), { once: true });
   document.addEventListener('focusin', (e) => {
     const el = e.target;
     if (el instanceof HTMLInputElement && (el.type === 'password' || el.type === 'email' || /username/.test(el.autocomplete))) { closedHere = false; checkLogin(); }

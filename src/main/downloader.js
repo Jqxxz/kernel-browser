@@ -13,6 +13,17 @@ function sanitize(name) {
   return (name || 'download').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/\s+$/, '').slice(0, 200) || 'download';
 }
 
+// Referer like a real browser (strict-origin-when-cross-origin): full page address only for the same site,
+// only the origin for other servers. A full cross-site referrer makes Chromium block the request (ERR_BLOCKED_BY_CLIENT).
+function refererFor(url, ref) {
+  if (!ref || !/^https?:/.test(ref)) return {};
+  try {
+    const u = new URL(url), r = new URL(ref);
+    if (r.protocol === 'https:' && u.protocol === 'http:') return {};
+    return { Referer: u.origin === r.origin ? r.href.split('#')[0] : r.origin + '/' };
+  } catch { return {}; }
+}
+
 function uniquePath(dir, name) {
   let p = path.join(dir, name);
   if (!fs.existsSync(p) && !fs.existsSync(p + '.kerndl')) return p;
@@ -24,7 +35,21 @@ function uniquePath(dir, name) {
   return path.join(dir, `${base}-${Date.now()}${ext}`);
 }
 
-function filenameFromHeaders(headers, url) {
+const EXT = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'video/x-matroska': '.mkv', 'audio/mpeg': '.mp3',
+  'audio/mp4': '.m4a', 'audio/ogg': '.ogg', 'audio/webm': '.weba', 'audio/wav': '.wav', 'image/jpeg': '.jpg', 'image/png': '.png',
+  'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif', 'image/svg+xml': '.svg', 'application/pdf': '.pdf', 'application/zip': '.zip' };
+function withExtension(name, headers) {
+  if (/\.[a-z0-9]{2,5}$/i.test(name)) return name;
+  const type = String(headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  return name + (EXT[type] || '');
+}
+function filenameFromHeaders(headers, url, hint) {
+  const named = filenameFromHeaders0(headers, url);
+  // generic names like "videoplayback" or "download" -> use the hint (e.g. page title) if we have one
+  const base = hint && (/^(download|videoplayback|video|media|file|index)(\.\w+)?$/i.test(named) || !/\./.test(named)) ? hint : named;
+  return withExtension(base, headers);
+}
+function filenameFromHeaders0(headers, url) {
   const cd = headers.get('content-disposition') || '';
   let m = cd.match(/filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i);
   if (m) { try { return decodeURIComponent(m[1].trim().replace(/^"|"$/g, '')); } catch {} }
@@ -59,17 +84,18 @@ class Downloader extends EventEmitter {
   _emit(i) { this.emit('update', this._public(i)); }
 
   // Checks whether the server supports partial downloads. Returns {size, name} or null.
-  async probe(ses, url, referrer) {
+  async probe(ses, url, referrer, hint = '') {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 8000);
     try {
-      const res = await ses.fetch(url, { headers: { Range: 'bytes=0-0', ...(referrer ? { Referer: referrer } : {}) }, signal: ctrl.signal, redirect: 'follow' });
+      this.beforeFetch?.(url);
+      const res = await ses.fetch(url, { headers: { Range: 'bytes=0-0', ...refererFor(url, referrer) }, signal: ctrl.signal, redirect: 'follow' });
       const cr = res.headers.get('content-range');
       try { await res.body?.cancel(); } catch {}
       if (res.status !== 206 || !cr) return null;
       const m = cr.match(/\/(\d+)$/);
       if (!m) return null;
-      return { size: Number(m[1]), name: filenameFromHeaders(res.headers, res.url || url), finalUrl: res.url || url };
+      return { size: Number(m[1]), name: filenameFromHeaders(res.headers, res.url || url, hint), finalUrl: res.url || url };
     } catch { return null; }
     finally { clearTimeout(t); }
   }
@@ -83,7 +109,7 @@ class Downloader extends EventEmitter {
     const tryFast = s.fastDownloads && /^https?:/.test(url) && (total === 0 || total >= MIN_SPLIT_SIZE);
     if (tryFast) {
       item.pause();
-      const info = await this.probe(ses, url, referrer);
+      const info = await this.probe(ses, url, referrer, hint);
       if (info && info.size >= MIN_SPLIT_SIZE && item.getState() !== 'cancelled') {
         item.cancel();
         this.startSegmented(ses, { url: info.finalUrl, size: info.size, savePath, referrer });
@@ -127,19 +153,20 @@ class Downloader extends EventEmitter {
   }
 
   // Direct download of a URL (e.g. from the media panel)
-  async download(ses, url, { filename, saveDir, referrer } = {}) {
+  async download(ses, url, { filename, saveDir, referrer, hint } = {}) {
     const s = this.getSettings();
+    hint = hint ? sanitize(hint).slice(0, 120) : '';
     if (s.fastDownloads) {
-      const info = await this.probe(ses, url, referrer);
+      const info = await this.probe(ses, url, referrer, hint);
       if (info && info.size >= MIN_SPLIT_SIZE) {
         return this.startSegmented(ses, { url: info.finalUrl, size: info.size, filename: sanitize(filename || info.name), saveDir, referrer });
       }
     }
-    return this.startSingle(ses, { url, filename, saveDir, referrer });
+    return this.startSingle(ses, { url, filename, saveDir, referrer, hint });
   }
 
   // Simple stream download (for small files / without range support)
-  async startSingle(ses, { url, filename, saveDir, referrer }) {
+  async startSingle(ses, { url, filename, saveDir, referrer, hint }) {
     const id = crypto.randomUUID();
     const i = { id, url, filename: filename || 'download', savePath: '', total: 0, received: 0, state: 'progressing', speed: 0,
       connections: 1, started: Date.now(), engine: 'kern', _ctrls: [], _last: { t: Date.now(), b: 0 } };
@@ -147,9 +174,10 @@ class Downloader extends EventEmitter {
     this._emit(i);
     try {
       const ctrl = new AbortController(); i._ctrls.push(ctrl);
-      const res = await ses.fetch(url, { headers: referrer ? { Referer: referrer } : {}, signal: ctrl.signal });
+      this.beforeFetch?.(url);
+      const res = await ses.fetch(url, { headers: refererFor(url, referrer), signal: ctrl.signal });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const name = sanitize(filename || filenameFromHeaders(res.headers, res.url || url));
+      const name = sanitize(filename || filenameFromHeaders(res.headers, res.url || url, hint));
       i.savePath = uniquePath(saveDir, name); i.filename = path.basename(i.savePath);
       i.total = Number(res.headers.get('content-length')) || 0;
       const tmp = i.savePath + '.kerndl';
@@ -225,8 +253,9 @@ class Downloader extends EventEmitter {
       if (i.state !== 'progressing') throw new Error('stopped');
       const ctrl = new AbortController(); i._ctrls.push(ctrl);
       try {
+        this.beforeFetch?.(i.url);
         const res = await i._ses.fetch(i.url, {
-          headers: { Range: `bytes=${p.pos}-${p.end}`, ...(i._referrer ? { Referer: i._referrer } : {}) },
+          headers: { Range: `bytes=${p.pos}-${p.end}`, ...refererFor(i.url, i._referrer) },
           signal: ctrl.signal,
         });
         if (res.status !== 206) throw new Error('Server returned HTTP ' + res.status + ' instead of 206');

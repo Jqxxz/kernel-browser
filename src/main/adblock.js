@@ -20,6 +20,8 @@ class AdBlock {
     this.pageHost = new Map();  // webContentsId -> page host (for exceptions)
     this.listeners = new Set();
     this._preloadIds = new Map();
+    this.exemptHosts = new Map();   // host -> expiry: Kernel's own requests (downloads etc.) are never blocked
+    this.exemptIds = new Set();     // request ids already exempted (stay exempt through redirects)
     this._ipc = false;
   }
 
@@ -93,6 +95,12 @@ class AdBlock {
     if (this.allowed(this.pageHost.get(e.sender.id))) return;
     const frame = e.senderFrame;
     if (!frame) return;
+    // only the page itself and frames of the same site: third-party frames are almost always ads/trackers
+    // (their requests are blocked anyway) – computing hide rules for each of them only costs main-process time
+    if (frame !== e.sender.mainFrame) {
+      const main = tldts.parse(e.sender.mainFrame?.url || '').domain;
+      if (!main || tldts.parse(url).domain !== main) return;
+    }
     const first = msg === undefined;
     if (first) {
       const key = frame.processId + ':' + frame.routingId + ':' + url;
@@ -120,8 +128,26 @@ class AdBlock {
 
   async reapply() { for (const s of this.sessions) await this.apply(s); }
 
+  // Kernel itself is about to fetch this URL (a download the user asked for, a wallpaper ...): don't block it.
+  exempt(url) {
+    try { this.exemptHosts.set(new URL(url).hostname, Date.now() + 10 * 60000); } catch {}
+  }
+  _isExempt(d) {
+    if (d.webContentsId) return false;                    // requests from web pages are always checked
+    if (this.exemptIds.has(d.id)) return true;
+    let host = ''; try { host = new URL(d.url).hostname; } catch {}
+    const until = this.exemptHosts.get(host);
+    if (until && until > Date.now()) {
+      this.exemptIds.add(d.id);
+      if (this.exemptIds.size > 5000) this.exemptIds.clear();
+      return true;
+    }
+    return false;
+  }
+
   _onRequest(d, cb) {
     if (d.resourceType === 'mainFrame' || !this.engine) return cb({});
+    if (this._isExempt(d)) return cb({});
     const wcId = d.webContentsId;
     if (wcId && this.allowed(this.pageHost.get(wcId))) return cb({});
     const req = Request.fromRawDetails({ _originalRequestDetails: d, requestId: String(d.id), tabId: wcId || -1, url: d.url,

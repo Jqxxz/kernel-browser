@@ -73,7 +73,7 @@ const permissionMemory = new Map();
 let mediaPanelOpen = false;
 function updateSniffer() { media.setEnabled(!!S().mediaSniffer || mediaPanelOpen); }
 const loginPending = new Map(); // webContentsId -> { host, username, until }
-const pwDismissed = new Set();  // hosts where the sign-in popup was dismissed this session
+const autoSubmitted = new Map(); // site -> time of the last automatic sign-in (loop protection)
 
 
 const S = () => store.settings;
@@ -243,7 +243,7 @@ function wireTab(tab) {
     adblock.setPage(wc.id, url);
     update();
   });
-  wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) { tab.url = url; update(); } });
+  wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) { tab.url = url; update(); if (/^https?:/.test(url)) wc.send('kernel:check-login'); } });
   wc.on('page-favicon-updated', (_e, icons) => {
     tab.favicon = icons[0] || ''; sendTabs();
     if (!tab.private && tab.favicon && /^https?:/.test(tab.url) && /^https:/.test(tab.favicon)) store.setFavicon(tab.url, tab.favicon);
@@ -620,7 +620,9 @@ async function savePage(tab) {
 // ------------------------------------------------------------------
 function downloadMedia(url, tab) {
   if (/\.m3u8(\?|$)|\.mpd(\?|$)/i.test(url)) return startYtDlp(url, false, tab?.url);
-  downloader.download((tab?.wc || win.webContents).session, url, { saveDir: saveDir(), referrer: tab?.url })
+  const known = tab?.wc ? media.list(tab.wc.id).find(m => m.url === url) : null;
+  const hint = known?.name && !/^(videoplayback|download|medium)$/i.test(known.name) ? known.name : (tab?.title || '');
+  downloader.download((tab?.wc || win.webContents).session, url, { saveDir: saveDir(), referrer: tab?.url, hint })
     .catch(e => dialog.showErrorBox('Download failed', String(e.message || e)));
   sendUi('toggle-panel', 'downloads-open');
 }
@@ -826,6 +828,7 @@ async function remoteSuggestions(q) {
     : eng === 'brave' ? `https://search.brave.com/api/suggest?q=${encodeURIComponent(q)}`
     : `https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list&kl=us-en`;
   try {
+    adblock.exempt(url);
     const r = await session.defaultSession.fetch(url, { signal: AbortSignal.timeout(1500) });
     const j = await r.json();
     const v = (Array.isArray(j) && Array.isArray(j[1]) ? j[1] : []).filter(x => typeof x === 'string').slice(0, 6);
@@ -1248,15 +1251,20 @@ function setupIpc() {
     let auto = null;
     const pend = loginPending.get(e.sender.id);
     if (pend && pend.until > Date.now() && site(pend.host) === site(host)) auto = pend.username;
-    return { host, creds, auto, dismissed: pwDismissed.has(host) };
+    const last = store.passwordsFor(url).sort((a, b) => (b.used || 0) - (a.used || 0))[0];
+    if (last?.used) { const c = creds.find(x => x.username === last.username); if (c) c.lastUsed = true; }
+    return { host, creds, auto, autoSignIn: S().autoSignIn !== false, recentAuto: (autoSubmitted.get(site(host)) || 0) > Date.now() - 120000 };
   });
+  // automatic sign-in happened -> don't do it again on this site for 2 minutes (protects against login loops)
+  ipcMain.on('web:pw-auto-submit', (e) => { autoSubmitted.set(site(Store.hostOf(e.senderFrame?.url || '')), Date.now()); });
+  ipcMain.on('web:pw-used', (e, username) => { store.markPasswordUsed(e.senderFrame?.url || '', String(username || '')); });
   // user picked an account in the popup -> continue automatically once on the next page (password step)
   ipcMain.on('web:pw-chosen', (e, username) => {
     const url = e.senderFrame?.url || '';
     loginPending.set(e.sender.id, { host: Store.hostOf(url), username: String(username || ''), until: Date.now() + 60000 });
   });
   ipcMain.on('web:pw-auto-used', (e) => loginPending.delete(e.sender.id)); // only once, so a login loop can never happen
-  ipcMain.on('web:pw-dismiss', (e) => { pwDismissed.add(Store.hostOf(e.senderFrame?.url || '')); });
+
   ipcMain.handle('web:media-auto', () => !!S().mediaSniffer);
   ipcMain.handle('web:page-config', (e) => ({ mediaAuto: !!S().mediaSniffer, instantLinks: turbo() && S().instantLinks !== false && !tabByWc(e.sender)?.private }));
   ipcMain.on('web:media', (e, items) => {
@@ -1295,6 +1303,7 @@ async function resolveIcon(pageUrl) {
     const ses = session.defaultSession;
     let best = '', bestScore = -1;
     try {
+      adblock.exempt(origin);
       const res = await ses.fetch(origin + '/', { signal: AbortSignal.timeout(6000) });
       const html = (await res.text()).slice(0, 300000);
       for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
@@ -1391,6 +1400,7 @@ async function wallhavenSearch(cat, query, page = 1) {
   const url = 'https://wallhaven.cc/api/v1/search?' + params;
   const hit = whCache.get(url);
   if (hit && Date.now() - hit.t < 3600000) return hit.v;
+  adblock.exempt(url);
   const res = await session.defaultSession.fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error('Wallhaven is not responding (' + res.status + ')');
   const j = await res.json();
@@ -1402,6 +1412,7 @@ async function wallhavenSearch(cat, query, page = 1) {
 async function setWallpaper(w) {
   const id = String(w?.id || ''), full = String(w?.full || '');
   if (!/^[a-z0-9]{4,10}$/.test(id) || !new RegExp(`^https://w\\.wallhaven\\.cc/full/[a-z0-9]{2}/wallhaven-${id}\\.(jpg|png)$`).test(full)) throw new Error('invalid');
+  adblock.exempt(full);
   const res = await session.defaultSession.fetch(full, { signal: AbortSignal.timeout(60000) });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   let img = nativeImage.createFromBuffer(Buffer.from(await res.arrayBuffer()));
@@ -1583,6 +1594,7 @@ app.whenReady().then(() => {
   downloader = new Downloader(() => store.settings);
   media = new MediaSniffer(() => store.settings, downloader);
   adblock = new AdBlock(() => store.settings);
+  downloader.beforeFetch = (url) => adblock.exempt(url); // Kernel's own downloads are never blocked
   adblock.onCount(sendTabs);
   media.setEnabled(!!S().mediaSniffer);
   nativeTheme.themeSource = S().theme;

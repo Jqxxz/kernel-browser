@@ -44,6 +44,7 @@ const DEFAULT_SETTINGS = {
   // Passwords
   offerToSavePasswords: true,
   autofillPasswords: true,
+  autoSignIn: true,                  // sign in automatically with the only (or last used) saved account
   // Appearance
   theme: 'dark',                     // 'system' | 'light' | 'dark'
   accent: '#8b7cf6',
@@ -221,6 +222,10 @@ class Store {
     }
     this._savePasswords();
     return entry;
+  }
+  markPasswordUsed(url, username) {
+    const p = this.passwordsFor(url).find(x => x.username === username);
+    if (p) { const e = this._passwords.find(x => x.id === p.id); if (e) { e.used = Date.now(); this._savePasswords(); } }
   }
   deletePassword(id) {
     this._passwords = this._passwords.filter(p => p.id !== id);
