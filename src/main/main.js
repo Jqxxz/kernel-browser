@@ -248,7 +248,11 @@ function wireTab(tab) {
     tab.favicon = icons[0] || ''; sendTabs();
     if (!tab.private && tab.favicon && /^https?:/.test(tab.url) && /^https:/.test(tab.favicon)) store.setFavicon(tab.url, tab.favicon);
   });
-  wc.on('did-finish-load', () => { if (!tab.private) store.addHistory(wc.getURL(), wc.getTitle()); });
+  wc.on('did-finish-load', () => {
+    if (!tab.private) store.addHistory(wc.getURL(), wc.getTitle());
+    // media panel open while a new page loads: list its videos right away
+    if (mediaPanelOpen && activeTab() === tab) { wc.send('kernel:scan-media'); setTimeout(() => { if (!wc.isDestroyed()) wc.send('kernel:scan-media'); }, 2500); }
+  });
   // Link hover: open the connection early (DNS + TLS) so the click loads noticeably faster
   let lastPre = '';
   wc.on('update-target-url', (_e, url) => {
@@ -627,17 +631,44 @@ function downloadMedia(url, tab) {
   sendUi('toggle-panel', 'downloads-open');
 }
 
-function startYtDlp(url, audioOnly, referrer = '') {
-  try {
-    media.ytDlpDownload(url, { saveDir: saveDir(), audioOnly, referrer });
-    sendUi('toggle-panel', 'downloads-open');
-  } catch (e) {
-    const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Install yt-dlp now', 'Cancel'], defaultId: 0, cancelId: 1,
-      title: 'yt-dlp missing', message: 'This video needs yt-dlp.',
-      detail: 'yt-dlp is a free open-source tool that can download videos from YouTube, X, TikTok, Instagram, Twitch and over 1000 other sites. Kernel downloads the official version from GitHub (about 18 MB).' });
-    if (r === 0) media.installYtDlp().then(() => startYtDlp(url, audioOnly, referrer)).catch(err => dialog.showErrorBox('Installation failed', err.message));
+// opts: true/false (audio only, best quality) or { audio, height, needsMerge }
+async function startYtDlp(url, opts, referrer = '') {
+  const o = typeof opts === 'object' && opts ? opts : { audio: !!opts };
+  if (!(await ensureYtDlp())) return;
+  // anything above the single-file quality (360p on YouTube) needs FFmpeg to join video and audio
+  if (!o.audio && !media.findTool('ffmpeg') && (o.needsMerge || !o.height)) {
+    const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Install FFmpeg', 'Download in low quality', 'Cancel'], defaultId: 0, cancelId: 2,
+      title: 'High quality needs FFmpeg', message: o.height ? `${o.height}p needs FFmpeg.` : 'High quality needs FFmpeg.',
+      detail: 'Sites send high-quality video and its sound as two separate streams. FFmpeg, a free open-source tool, joins them into one MP4. Kernel downloads the official build once (about 90 MB).' });
+    if (r === 2) return;
+    if (r === 0 && !(await installFfmpeg())) return;
+    if (r === 1) o.height = 0;
   }
+  try {
+    media.ytDlpDownload(url, { saveDir: saveDir(), audioOnly: !!o.audio, referrer, height: o.height || 0 });
+    sendUi('toggle-panel', 'downloads-open');
+  } catch (e) { dialog.showErrorBox('Download failed', e.message); }
 }
+async function ensureYtDlp() {
+  if (media.findTool('yt-dlp')) return true;
+  const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Install yt-dlp now', 'Cancel'], defaultId: 0, cancelId: 1,
+    title: 'yt-dlp missing', message: 'This video needs yt-dlp.',
+    detail: 'yt-dlp is a free open-source tool that can download videos from YouTube, X, TikTok, Instagram, Twitch and over 1000 other sites. Kernel downloads the official version from GitHub (about 18 MB).' });
+  if (r !== 0) return false;
+  sendUi('ytdlp-progress', 'Installing yt-dlp …');
+  try { await media.installYtDlp(); sendUi('ytdlp-progress', ''); return true; }
+  catch (err) { sendUi('ytdlp-progress', ''); dialog.showErrorBox('Installation failed', err.message); return false; }
+}
+async function installFfmpeg() {
+  try {
+    await media.installFfmpeg((got, total, phase) => sendUi('ytdlp-progress', phase === 'unpack' ? 'Unpacking FFmpeg …'
+      : `Installing FFmpeg … ${fmtMB(got)}${total ? ' / ' + fmtMB(total) : ''}`));
+    sendUi('ytdlp-progress', '');
+    media._fmtCache?.clear();
+    return true;
+  } catch (err) { sendUi('ytdlp-progress', ''); dialog.showErrorBox('FFmpeg installation failed', err.message); return false; }
+}
+const fmtMB = (b) => (b / 1048576).toFixed(0) + ' MB';
 
 // ------------------------------------------------------------------
 // Session (network, blocker, permissions)
@@ -1071,7 +1102,13 @@ function setupIpc() {
       }
       case 'media-download': downloadMedia(a[0], t); return;
       case 'media-download-all': { const list = t?.wc ? media.list(t.wc.id).filter(m => m.type === a[0]) : []; list.forEach(m => downloadMedia(m.url, t)); return list.length; }
-      case 'ytdlp': if (t) startYtDlp(t.url, !!a[0]); return;
+      case 'ytdlp': if (t) startYtDlp(t.url, a[0]); return;
+      case 'ytdlp-formats': {
+        if (!t || !/^https?:/.test(t.url)) return null;
+        if (!(await ensureYtDlp())) return null;
+        return media.ytDlpFormats(t.url);
+      }
+      case 'ffmpeg-install': return installFfmpeg();
       case 'ytdlp-status': return media.ytDlpStatus();
       case 'downloads': return downloader.list();
       case 'dl-pause': downloader.pause(a[0]); return;
@@ -1274,8 +1311,8 @@ function setupIpc() {
   // YouTube shield on/off (sync, asked once at the very start of a YouTube page)
   ipcMain.on('web:yt-shield', (e) => { e.returnValue = !!S().adblock && !!adblock?.engine && !adblock.allowed('youtube.com'); });
   ipcMain.handle('web:page-config', (e) => ({ mediaAuto: !!S().mediaSniffer, instantLinks: turbo() && S().instantLinks !== false && !tabByWc(e.sender)?.private }));
-  ipcMain.on('web:media-duration', (e, url, seconds) => {
-    if (typeof url === 'string' && tabByWc(e.sender)) media.setDuration(e.sender.id, url, Number(seconds) || 0);
+  ipcMain.on('web:media-duration', (e, url, seconds, height) => {
+    if (typeof url === 'string' && tabByWc(e.sender)) media.setDuration(e.sender.id, url, Number(seconds) || 0, Number(height) || 0);
   });
   ipcMain.on('web:media', (e, items) => {
     if (!(S().mediaSniffer || mediaPanelOpen) || !Array.isArray(items)) return;

@@ -171,6 +171,15 @@ button { font: inherit; color: inherit; }
 .empty { color: var(--muted); text-align: center; margin: 30px 10px; }
 .card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; background: var(--field); }
 .card-title { font-weight: 600; margin-bottom: 2px; }
+#yt-quality { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+#yt-quality .q-head { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.q-opt { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); color: var(--text); text-align: left; cursor: default; font: inherit; }
+.q-opt:hover { background: var(--hover); border-color: var(--accent); }
+.q-label { font-weight: 600; min-width: 64px; font-variant-numeric: tabular-nums; }
+.q-tag { font-size: 10.5px; padding: 1px 5px; border-radius: 3px; background: var(--hover); color: var(--muted); }
+.q-note { flex: 1; color: var(--muted); font-size: 12px; }
+.q-size { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .card p { margin: 4px 0 8px; }
 .row { display: flex; gap: 6px; align-items: center; }
 

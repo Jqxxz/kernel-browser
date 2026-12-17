@@ -409,7 +409,7 @@ async function renderMedia() {
     const el = document.createElement('div');
     el.className = 'media';
     const label = { video: 'Video', image: 'Image', audio: 'Audio', stream: 'Stream (m3u8)' }[m.type];
-    const dims = m.w && m.h ? ` · ${m.w}×${m.h}` : '';
+    const dims = m.w && m.h ? ` · ${m.w}×${m.h}` : m.height ? ` · ${m.height >= 2160 ? '4K' : m.height + 'p'}` : '';
     const len = m.duration ? fmtDuration(m.duration) : '';
     el.innerHTML = `<div class="thumb">${m.type === 'image' ? '' : icon(m.type)}${len ? `<span class="len">${len}</span>` : ''}</div>
       <div class="info"><div class="name" title="${esc(m.url)}">${esc(m.name)}</div><div class="meta">${label}${len ? ' · ' + len : ''}${m.size ? ' · ' + fmtBytes(m.size) : ''}${dims}</div></div>
@@ -434,8 +434,52 @@ function renderSniff() {
 }
 $('#sniff-toggle').onchange = (e) => { api.call('media-auto', e.target.checked); settings.mediaSniffer = e.target.checked; renderSniff(); };
 $('#media-all').onclick = () => api.call('media-download-all', 'image');
-$('#yt-video').onclick = () => api.call('ytdlp', false);
-$('#yt-audio').onclick = () => api.call('ytdlp', true);
+// Quality picker: "Download video" lists the resolutions the video really has
+let ytQualityFor = '';
+$('#yt-video').onclick = async () => {
+  const box = $('#yt-quality'), st = $('#yt-status');
+  const url = (state.active || {}).url || '';
+  if (!box.hidden && ytQualityFor === url) { box.hidden = true; return; }
+  st.textContent = 'Checking available qualities …';
+  $('#yt-video').disabled = true;
+  let info = null;
+  try { info = await api.call('ytdlp-formats'); }
+  catch (e) { st.textContent = 'Could not read this video: ' + String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, ''); }
+  finally { $('#yt-video').disabled = false; }
+  if (!info) return;
+  st.textContent = '';
+  ytQualityFor = url;
+  renderQuality(info);
+};
+function renderQuality(info) {
+  const box = $('#yt-quality');
+  box.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'q-head';
+  head.textContent = 'Choose quality' + (info.duration ? ' · ' + fmtDuration(info.duration) : '');
+  box.appendChild(head);
+  const row = (label, tag, size, note, onClick) => {
+    const b = document.createElement('button');
+    b.className = 'q-opt';
+    b.innerHTML = `<span class="q-label">${esc(label)}</span>${tag ? `<span class="q-tag">${esc(tag)}</span>` : ''}<span class="q-note">${esc(note)}</span><span class="q-size">${size ? '~' + fmtBytes(size) : ''}</span>`;
+    b.onclick = () => { box.hidden = true; onClick(); };
+    box.appendChild(b);
+  };
+  if (!info.options.length) row('Best available', '', 0, '', () => api.call('ytdlp', { height: 0 }));
+  for (const o of info.options) {
+    row(o.label, o.tag, o.size, o.needsMerge && !info.hasFfmpeg ? 'needs FFmpeg' : '', () => api.call('ytdlp', { height: o.height, needsMerge: o.needsMerge }));
+  }
+  if (info.audio) row('Audio only', info.audio.format, info.audio.size, '', () => api.call('ytdlp', { audio: true }));
+  if (!info.hasFfmpeg && info.options.some(o => o.needsMerge)) {
+    const p = document.createElement('p');
+    p.className = 'muted small';
+    p.textContent = 'Qualities marked "needs FFmpeg" come as separate video and sound. Kernel installs FFmpeg once (about 90 MB) when you pick one.';
+    box.appendChild(p);
+  }
+  box.hidden = false;
+}
+$('#yt-audio').onclick = () => api.call('ytdlp', { audio: true });
+api.on('ytdlp-progress', (text) => { $('#yt-status').textContent = text || ''; });
 
 // ---------------- Events from the main process ----------------
 api.on('tabs', (s) => { state = s; renderTabs(); renderToolbar(); });

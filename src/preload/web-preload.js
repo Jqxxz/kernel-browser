@@ -269,7 +269,7 @@ if (location.protocol === 'kernel:') {
       if (!/^https?:/.test(url)) return;
       if (sent.has(url)) {
         // length becomes known only after the video's metadata loaded: send it once more
-        if (extra.duration && !sentDur.has(url)) { sentDur.add(url); out.push({ url, type, duration: extra.duration }); }
+        if (extra.duration && !sentDur.has(url)) { sentDur.add(url); out.push({ url, type, duration: extra.duration, height: extra.height || 0 }); }
         return;
       }
       sent.add(url); if (extra.duration) sentDur.add(url);
@@ -279,7 +279,7 @@ if (location.protocol === 'kernel:') {
       const type = v.tagName === 'VIDEO' ? 'video' : 'audio';
       const src = v.currentSrc || v.src;
       const duration = isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration) : 0;
-      if (src && !src.startsWith('blob:')) push(src, type, { poster: v.poster ? abs(v.poster) : '', duration });
+      if (src && !src.startsWith('blob:')) push(src, type, { poster: v.poster ? abs(v.poster) : '', duration, height: v.videoHeight || 0 });
       for (const s of v.querySelectorAll('source')) if (s.src && !s.src.startsWith('blob:')) push(s.src, type, { duration: s.src === src ? duration : 0 });
       if (!duration && !v.__kDur) { v.__kDur = true; v.addEventListener('loadedmetadata', () => scanMedia(), { once: true }); }
     }
@@ -335,17 +335,17 @@ if (location.protocol === 'kernel:') {
       const el = document.createElement(it.type === 'audio' ? 'audio' : 'video');
       let done = false;
       const end = (d) => { if (done) return; done = true; clearTimeout(t); el.removeAttribute('src'); try { el.load(); } catch {} resolve(d); };
-      const t = setTimeout(() => end(0), 8000);
+      const t = setTimeout(() => end({}), 8000);
       el.preload = 'metadata'; el.muted = true;
-      el.onloadedmetadata = () => end(isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration) : 0);
-      el.onerror = () => end(0);
+      el.onloadedmetadata = () => end({ duration: isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration) : 0, height: el.videoHeight || 0 });
+      el.onerror = () => end({});
       el.src = it.url;
     });
     const queue = (items || []).slice(0, 30);
     const worker = async () => {
       for (let it; (it = queue.shift());) {
         const d = await probe(it);
-        ipcRenderer.send('web:media-duration', it.url, d);
+        ipcRenderer.send('web:media-duration', it.url, d.duration || 0, d.height || 0);
       }
     };
     await Promise.all([worker(), worker(), worker()]);
