@@ -534,18 +534,25 @@ async function renderMedia() {
   const items = await api.call('media-list');
   if (seq !== mediaSeq) return;
   const a = state.active || {};
-  const hasVideo = items.some(m => m.type === 'video' || m.type === 'stream');
-  $('#ytdlp-box').hidden = !(a.ytdlpSite || hasVideo);
+  // "This video" entry: whole-page video via yt-dlp (YouTube & co., streams, players that load on click)
+  const pageVideo = !!a.ytdlpSite || items.some(m => m.type === 'stream');
+  $('#media-page').hidden = !(pageVideo && mediaFilter === 'video');
+  if (pageVideo) {
+    const at = state.tabs.find(x => x.id === state.activeId);
+    $('#page-video-title').textContent = (at && at.title) || hostOf(a.url || '') || 'This video';
+    $('#page-video-title').title = a.url || '';
+  }
+  if (ytQualityFor && ytQualityFor !== a.url) { $('#yt-quality').hidden = true; ytQualityFor = ''; setYtStatus(''); }
   const cat = (m) => m.type === 'stream' ? 'video' : m.type;
   for (const b of $('#media-filter').querySelectorAll('button')) {
-    const n = items.filter(m => cat(m) === b.dataset.f).length;
+    const n = items.filter(m => cat(m) === b.dataset.f).length + (b.dataset.f === 'video' && pageVideo ? 1 : 0);
     b.querySelector('.n').textContent = n ? (n > MEDIA_MAX ? MEDIA_MAX + '+' : n) : '';
   }
   const filtered = items.filter(m => cat(m) === mediaFilter).slice(0, MEDIA_MAX);
-  $('#media-empty').hidden = filtered.length > 0;
+  $('#media-empty').hidden = filtered.length > 0 || (mediaFilter === 'video' && pageVideo);
   const what = { video: 'videos', image: 'images', audio: 'audio' }[mediaFilter];
   $('#media-empty').textContent = settings.mediaSniffer ? `No ${what} found yet. Play a video briefly and it will show up here.`
-    : `No ${what} found. Play the video briefly, then press Scan again` + (mediaFilter === 'video' && !$('#ytdlp-box').hidden ? ' – or use Download video above.' : '.');
+    : `No ${what} found. Play the video briefly, then press Scan again.`;
   $('#media-all').hidden = mediaFilter !== 'image' || !filtered.length;
   $('#media-rescan').hidden = !!settings.mediaSniffer;
   const list = $('#media-list');
@@ -585,20 +592,21 @@ function renderSniff() {
 $('#sniff-toggle').onchange = (e) => { api.call('media-auto', e.target.checked); settings.mediaSniffer = e.target.checked; renderSniff(); };
 $('#media-all').onclick = () => api.call('media-download-all', 'image');
 $('#media-rescan').onclick = () => { $('#media-list').dataset.sig = ''; api.call('media-scan'); };
-// Quality picker: "Download video" lists the resolutions the video really has
-let ytQualityFor = '';
-$('#yt-video').onclick = async () => {
-  const box = $('#yt-quality'), st = $('#yt-status');
+// Quality picker: downloading "This video" lists the resolutions the video really has
+var ytQualityFor = '';
+function setYtStatus(text) { $('#yt-status').textContent = text || 'This video · choose quality'; }
+$('#page-video button').onclick = async () => {
+  const box = $('#yt-quality'), btn = $('#page-video button');
   const url = (state.active || {}).url || '';
   if (!box.hidden && ytQualityFor === url) { box.hidden = true; return; }
-  st.textContent = 'Checking available qualities …';
-  $('#yt-video').disabled = true;
+  setYtStatus('Checking available qualities …');
+  btn.disabled = true;
   let info = null;
   try { info = await api.call('ytdlp-formats'); }
-  catch (e) { st.textContent = 'Could not read this video: ' + String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, ''); }
-  finally { $('#yt-video').disabled = false; }
+  catch (e) { setYtStatus('Could not read this video: ' + String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, '')); }
+  finally { btn.disabled = false; }
   if (!info) return;
-  st.textContent = '';
+  setYtStatus('');
   ytQualityFor = url;
   renderQuality(info);
 };
@@ -629,8 +637,7 @@ function renderQuality(info) {
   }
   box.hidden = false;
 }
-$('#yt-audio').onclick = () => api.call('ytdlp', { audio: true });
-api.on('ytdlp-progress', (text) => { $('#yt-status').textContent = text || ''; });
+api.on('ytdlp-progress', (text) => setYtStatus(text));
 
 // ---------------- Events from the main process ----------------
 api.on('tabs', (s) => { state = s; renderTabs(); renderToolbar(); });

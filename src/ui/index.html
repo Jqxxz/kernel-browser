@@ -102,22 +102,21 @@
       <span><b>Find automatically</b><span class="muted small" id="sniff-state"></span></span>
       <input type="checkbox" class="switch" id="sniff-toggle">
     </label>
-    <div id="ytdlp-box" class="card">
-      <div class="card-title">Video on this page</div>
-      <p class="muted small">For YouTube, X, TikTok, Instagram, Twitch, streams (m3u8) and over 1000 other sites.</p>
-      <div class="row">
-        <button class="btn primary" id="yt-video">Download video</button>
-        <button class="btn" id="yt-audio">Audio only</button>
-      </div>
-      <div id="yt-quality" hidden></div>
-      <p class="muted small" id="yt-status"></p>
-    </div>
     <div class="seg" id="media-filter">
       <button data-f="video" class="on">Videos <span class="n"></span></button><button data-f="image">Images <span class="n"></span></button><button data-f="audio">Audio <span class="n"></span></button>
     </div>
     <div class="panel-actions">
       <button class="btn" id="media-rescan">Scan again</button>
       <button class="btn" id="media-all">Download all images</button>
+    </div>
+    <!-- the video of this page (YouTube, X, TikTok ...): download asks for the quality -->
+    <div id="media-page" class="list" hidden>
+      <div class="media" id="page-video">
+        <div class="thumb" data-icon="video"></div>
+        <div class="info"><div class="name" id="page-video-title"></div><div class="meta" id="yt-status">This video · choose quality</div></div>
+        <button class="icon-btn small" title="Download – choose quality" data-icon="download"></button>
+      </div>
+      <div id="yt-quality" hidden></div>
     </div>
     <div id="media-list" class="list"></div>
     <p class="empty" id="media-empty">No media found. Play a video briefly and it will show up here.</p>

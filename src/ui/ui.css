@@ -227,7 +227,9 @@ button { font: inherit; color: inherit; }
 .empty { color: var(--muted); text-align: center; margin: 30px 10px; }
 .card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; background: var(--field); }
 .card-title { font-weight: 600; margin-bottom: 2px; }
-#yt-quality { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+#yt-quality { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 6px 10px; }
+#media-page { margin-bottom: 6px; }
+#page-video .thumb svg { width: 22px; height: 22px; }
 #yt-quality .q-head { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
 .q-opt { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--bg); color: var(--text); text-align: left; cursor: default; font: inherit; }
