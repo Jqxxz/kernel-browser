@@ -766,7 +766,7 @@ function ensurePopup() {
   pwc.loadFile(path.join(ROOT, 'ui', 'popup.html'));
   pwc.once('did-finish-load', () => { popupReady = true; if (popupPending) { pwc.send('popup-data', popupPending); popupPending = null; } });
   // with suggestions, typing stays in the address bar: give focus back immediately
-  pwc.on('focus', () => { if (pop.mode === 'suggest' && win) win.webContents.focus(); });
+  pwc.on('focus', () => { if (pop.mode === 'suggest') keepAddressFocus(); });
   pwc.on('blur', () => { if (pop.mode === 'tabs') setTimeout(() => { if (pop.mode === 'tabs' && !pwc.isFocused()) hidePopup(); }, 80); });
   pwc.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && (input.control || input.meta) && input.shift && input.key.toLowerCase() === 'a') { e.preventDefault(); hidePopup(true); return; }
@@ -795,9 +795,19 @@ function placePopup() {
 }
 function showPopup() {
   ensurePopup();
-  win.contentView.addChildView(popupView); // bring to front (new tabs would otherwise cover it)
+  // bring to front only when something covers it (re-adding the view on every key press moved the keyboard focus into it)
+  const kids = win.contentView.children;
+  if (kids[kids.length - 1] !== popupView) win.contentView.addChildView(popupView);
+  const wasVisible = popupView.getVisible();
   popupView.setVisible(true);
   placePopup();
+  // suggestions: the keyboard stays in the address bar
+  if (pop.mode === 'suggest') keepAddressFocus();
+  else if (!wasVisible) popupView.webContents.focus();
+}
+function keepAddressFocus() {
+  const back = () => { if (pop.mode === 'suggest' && win && popupView?.webContents.isFocused()) win.webContents.focus(); };
+  back(); setImmediate(back); setTimeout(back, 30);
 }
 function hidePopup(focusPage = false) {
   const was = pop.mode;
