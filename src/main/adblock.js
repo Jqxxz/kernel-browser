@@ -50,7 +50,9 @@ class AdBlock {
     let engine = null;
     try {
       const st = fs.statSync(file);
+      const t0 = Date.now();
       engine = ElectronBlocker.deserialize(new Uint8Array(fs.readFileSync(file)));
+      if (process.env.KERN_TRACE) console.log(`[trace] ad block engine (${kind}) loaded in ${Date.now() - t0} ms`);
       if (Date.now() - st.mtimeMs > MAX_AGE) this._refresh(kind).catch(() => {});
     } catch {
       engine = await this._download(kind);

@@ -18,6 +18,9 @@ let crx = null; // Chrome APIs for extensions (tabs, popups, context menus ...)
 const { AdBlock } = require('./adblock');
 
 const ROOT = path.join(__dirname, '..');
+// startup trace (KERN_TRACE=1): milliseconds since the process started
+const T = process.env.KERN_TRACE ? (l) => console.log(`[trace] ${Math.round(process.uptime() * 1000)} ms ${l}`) : () => {};
+T('main.js loaded');
 const PAGES = path.join(ROOT, 'pages');
 
 // ------------------------------------------------------------------
@@ -34,16 +37,24 @@ else {
 const fixScheme = (v) => typeof v === 'string' ? v.replace(/^kern:\/\//, 'kernel://') : v;
 let early = {};
 try { early = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); } catch {}
-const perfMode = early.performanceMode || 'optimized';
-// Turbo: only switches that run stable on the current Chromium version (tested).
+// Weak computer? (little memory or few cores) -> Kernel starts in Old-PC mode until the user chooses otherwise
+const os = require('os');
+const LOW_END = process.env.KERN_LOWEND === '1' || os.totalmem() < 6 * 1024 ** 3 || os.cpus().length <= 4;
+let perfMode = early.performanceMode || 'optimized';
+if (!early.hardwareChecked && LOW_END) perfMode = 'lite';
+// Turbo: only switches that are safe on every graphics card. Forcing the GPU (ignore-gpu-blocklist, zero-copy,
+// gpu-rasterization) made old PCs with blocklisted drivers start very slowly and stutter - Chromium decides that itself now.
 const OPTIMIZED_SWITCHES = process.env.KERN_FLAGS !== undefined
   ? process.env.KERN_FLAGS.split(' ').filter(Boolean).map(f => f.split('='))
-  : [['enable-gpu-rasterization'], ['enable-zero-copy'], ['ignore-gpu-blocklist'], ['enable-quic'],
-     ['enable-features', 'ParallelDownloading,BackForwardCache,FluentScrollbar,FluentOverlayScrollbar'], ['enable-smooth-scrolling'],
+  : [['enable-features', 'ParallelDownloading,BackForwardCache,FluentScrollbar,FluentOverlayScrollbar'],
      ['disk-cache-size', String(1024 * 1024 * 1024)]]; // 1 GB cache: repeat visits load almost everything locally
 if (perfMode !== 'optimized') app.commandLine.appendSwitch('enable-features', 'FluentScrollbar,FluentOverlayScrollbar');
 if (perfMode === 'optimized') for (const [k, v] of OPTIMIZED_SWITCHES) v ? app.commandLine.appendSwitch(k, v) : app.commandLine.appendSwitch(k);
-if (early.ramSaver !== false && Number(early.maxRendererProcesses) > 0) {
+if (perfMode === 'lite') {
+  // Old PC: fewer processes, less memory per page, no smooth-scroll animation work
+  app.commandLine.appendSwitch('disable-smooth-scrolling');
+  app.commandLine.appendSwitch('renderer-process-limit', String(Number(early.maxRendererProcesses) > 0 ? early.maxRendererProcesses : 6));
+} else if (early.ramSaver !== false && Number(early.maxRendererProcesses) > 0) {
   app.commandLine.appendSwitch('renderer-process-limit', String(early.maxRendererProcesses));
 }
 app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
@@ -72,7 +83,16 @@ let htmlFullscreen = false;
 const pendingPw = new Map(); // tabId -> { origin, username, password, update }
 const permissionMemory = new Map();
 let mediaPanelOpen = false;
-function updateSniffer() { media.setEnabled(!!S().mediaSniffer || mediaPanelOpen); }
+// network sniffing (a hook on every request) only when "Find automatically" is on; otherwise the panel scans the page once
+function updateSniffer() { media.setEnabled(!!S().mediaSniffer); }
+// panel opened / "Scan again" with auto search off: listen to the network for 10 s only, then stop
+let sniffWindowT = null;
+function sniffBriefly() {
+  if (S().mediaSniffer) return;
+  media.setEnabled(true);
+  clearTimeout(sniffWindowT);
+  sniffWindowT = setTimeout(() => { sniffWindowT = null; updateSniffer(); }, 10000);
+}
 const loginPending = new Map(); // webContentsId -> { host, username, until }
 const autoSubmitted = new Map(); // site -> time of the last automatic sign-in (loop protection)
 
@@ -150,6 +170,7 @@ function createView(tab) {
 
 // Turbo: a new tab is kept preloaded -> Ctrl+T appears instantly
 const turbo = () => (store ? S().performanceMode : perfMode) === 'optimized';
+const lite = () => (store ? S().performanceMode : perfMode) === 'lite';
 let spareTab = null, spareTimer = null;
 const isNewTabUrl = (u) => /^kernel:\/\/newtab\/?$/.test(u || '');
 function warmSpare(delay = 1500) {
@@ -239,7 +260,7 @@ function wireTab(tab) {
   wc.on('page-title-updated', update);
   wc.on('did-navigate', (_e, url) => {
     if (STORE_DETAIL.test(url) && !tab.private && tab.id === activeId) sendUi('toast', { text: 'Add this extension to Kernel?', action: 'Add', cmd: 'ext-install', arg: url, ms: 12000 });
-    tab.url = url; tab.favicon = '';
+    tab.url = url; tab.favicon = ''; tab.hasVideo = false;
     media.reset(wc.id);
     adblock.setPage(wc.id, url);
     update();
@@ -397,12 +418,15 @@ function sendTabs() {
         id: a.id, url: a.url, canBack: !!a.wc?.navigationHistory.canGoBack(), canForward: !!a.wc?.navigationHistory.canGoForward(),
         loading: a.loading, bookmarked: store.bookmarks.some(b => b.url === a.url), mediaCount: a.wc ? media.count(a.wc.id) : 0, private: !!a.private,
         blocked: a.wc ? adblock.count(a.wc.id) : 0, shield: S().adblock ? (adblock.allowed(Store.hostOf(a.url)) ? 'off' : 'on') : 'disabled',
-        ytdlpSite: MediaSniffer.siteNeedsYtDlp(a.url), zoom: a.wc ? Math.round(a.wc.getZoomFactor() * 100) : 100,
+        ytdlpSite: MediaSniffer.siteNeedsYtDlp(a.url) || !!a.hasVideo, zoom: a.wc ? Math.round(a.wc.getZoomFactor() * 100) : 100,
         passwordPrompt: pendingPw.get(a.id) || null, secure: /^https:|^kernel:/.test(a.url),
       } : null,
     });
-  }, 16);
+  }, 50);
 }
+// blocked-ads counter changes very often on ad-heavy pages: refresh the UI for it at most twice a second
+let countTimer = null;
+function sendTabsSoon() { if (!countTimer) countTimer = setTimeout(() => { countTimer = null; sendTabs(); }, 500); }
 
 function broadcastSettings() {
   sendUi('settings', S());
@@ -1141,8 +1165,8 @@ function setupIpc() {
       case 'shield-menu': shieldMenu(); return;
       case 'new-private': createTab(S().homePage, { private: true }); return;
       case 'show-file': shell.showItemInFolder(a[0]); return;
-      case 'media-scan': t?.wc?.send('kernel:scan-media'); return;
-      case 'media-panel': mediaPanelOpen = !!a[0]; updateSniffer(); return;
+      case 'media-scan': t?.wc?.send('kernel:scan-media'); sniffBriefly(); return;
+      case 'media-panel': mediaPanelOpen = !!a[0]; if (!mediaPanelOpen) { clearTimeout(sniffWindowT); updateSniffer(); } return;
       case 'media-auto': store.setSettings({ mediaSniffer: !!a[0] }); updateSniffer(); broadcastSettings(); return;
       case 'media-list': {
         if (!t?.wc) return [];
@@ -1206,6 +1230,7 @@ function setupIpc() {
       case 'reset': store.resetSettings(); broadcastSettings(); return S();
       case 'customize-toolbar': sendUi('customize', true); win.webContents.focus(); return;
       case 'restart': store.flush(); app.relaunch(); app.exit(0); return;
+      case 'hw': return { lowEnd: LOW_END, mem: Math.round(os.totalmem() / 1024 ** 3), cores: os.cpus().length };
       case 'info': return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
         perfModeActive: perfMode, downloads: saveDir(), userData: app.getPath('userData'), encryption: require('electron').safeStorage.isEncryptionAvailable() };
       case 'pick-folder': { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: saveDir() }); return r.canceled ? '' : r.filePaths[0]; }
@@ -1365,6 +1390,8 @@ function setupIpc() {
   ipcMain.on('web:media-duration', (e, url, seconds, height) => {
     if (typeof url === 'string' && tabByWc(e.sender)) media.setDuration(e.sender.id, url, Number(seconds) || 0, Number(height) || 0);
   });
+  // the page has video players (even ones that load their file only on click) -> offer "Download video"
+  ipcMain.on('web:has-video', (e) => { const t = tabByWc(e.sender); if (t && !t.hasVideo) { t.hasVideo = true; sendTabs(); } });
   ipcMain.on('web:media', (e, items) => {
     if (!(S().mediaSniffer || mediaPanelOpen) || !Array.isArray(items)) return;
     const tab = tabByWc(e.sender); if (!tab) return;
@@ -1648,7 +1675,7 @@ function createWindow() {
   if (state?.maximized) win.maximize();
   win.loadFile(path.join(ROOT, 'ui', 'index.html'));
   win.webContents.on('before-input-event', (e, input) => { if (handleShortcut(input)) e.preventDefault(); });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { T('window shown'); win.show(); });
   win.on('resize', () => { doLayout(); placePopup(); });
   win.on('blur', () => { if (pop.mode) setTimeout(() => { if (win && !win.isFocused()) hidePopup(); }, 100); });
   win.on('maximize', doLayout); win.on('unmaximize', doLayout);
@@ -1665,6 +1692,7 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 
   win.webContents.once('did-finish-load', () => {
+    T('ui loaded');
     if (state?.tabs?.length && S().startup !== 'newtab') {
       state.tabs.forEach((t, i) => createTab(t.url, { active: false, sleeping: i !== state.active, restoreHistory: t.history, title: t.title, pinned: t.pinned }));
       const want = state.tabs[state.active];
@@ -1687,13 +1715,20 @@ app.on('second-instance', (_e, argv) => {
 });
 
 app.whenReady().then(() => {
+  T('app ready');
   store = new Store();
+  T('store loaded');
+  if (!store.settings.hardwareChecked) {
+    const patch = { hardwareChecked: true };
+    if (LOW_END) Object.assign(patch, { performanceMode: 'lite', ramSaver: true, ramSaverMinutes: 10, instantLinks: false });
+    store.setSettings(patch);
+  }
   if (/^kern:\/\//.test(store.settings.homePage)) store.setSettings({ homePage: fixScheme(store.settings.homePage) });
   downloader = new Downloader(() => store.settings);
   media = new MediaSniffer(() => store.settings, downloader);
   adblock = new AdBlock(() => store.settings);
   downloader.beforeFetch = (url) => adblock.exempt(url); // Kernel's own downloads are never blocked
-  adblock.onCount(sendTabs);
+  adblock.onCount(sendTabsSoon);
   media.setEnabled(!!S().mediaSniffer);
   nativeTheme.themeSource = S().theme;
 
@@ -1702,17 +1737,23 @@ app.whenReady().then(() => {
   media.onChange(wcId => { const a = activeTab(); if (a?.wc?.id === wcId) { sendTabs(); sendUi('media-changed'); } });
   nativeTheme.on('updated', applyTheme);
 
+  T('core objects');
   setupProtocol();
   setupSession(session.defaultSession);
+  T('session set up');
   predictor = new Predictor();
   // non-blocking listener: only counts which servers pages load from (for the loading predictor)
-  session.defaultSession.webRequest.onCompleted({ urls: ['https://*/*'] }, (d) => { if (d.webContentsId) predictor.requestSeen(d); });
+  // (a hook on every request costs main-process time: only in Turbo, where the predictor is used)
+  if (turbo()) session.defaultSession.webRequest.onCompleted({ urls: ['https://*/*'] }, (d) => { if (d.webContentsId) predictor.requestSeen(d); });
+  if (!turbo()) predictor.disabled = true;
   // extension APIs are only started when extensions are installed: they add scripts to every page and frame
   if (extensions.list().length) ensureCrx();
   extensions.loadAll().catch(() => {});
   setupIpc();
   Menu.setApplicationMenu(null);
+  T('ipc + extensions');
   createWindow();
+  T('window created');
   setInterval(ramSaverTick, 60000);
   // Turbo: warm up DNS + TLS to the most visited sites and the search engine at startup
   if (turbo()) setTimeout(() => {
@@ -1724,7 +1765,37 @@ app.whenReady().then(() => {
 
   const url = urlFromArgv(process.argv);
   if (url) win.webContents.once('did-finish-load', () => setTimeout(() => createTab(url), 50));
+  setTimeout(fixShortcutIcons, 8000);
 });
+
+// The logo ships inside the app (resources\Kernel-logo-N.ico, N changes with the logo). Shortcuts that start this
+// Kernel are pointed at it once per logo version: a new file name makes Windows drop its cached old icon.
+const LOGO_ICON = 'Kernel-logo-2.ico';
+function fixShortcutIcons() {
+  if (process.platform !== 'win32' || !app.isPackaged || S().shortcutIcon === LOGO_ICON) return;
+  const ico = path.join(process.resourcesPath, LOGO_ICON);
+  if (!fs.existsSync(ico)) return;
+  const exe = process.execPath.toLowerCase();
+  const appData = app.getPath('appData');
+  const dirs = [app.getPath('desktop'), path.join(process.env.PUBLIC || 'C:\\Users\\Public', 'Desktop'),
+    path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    path.join(appData, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar')];
+  let changed = 0;
+  for (const dir of dirs) {
+    let names = []; try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const n of names) {
+      if (!/\.lnk$/i.test(n)) continue;
+      const file = path.join(dir, n);
+      try {
+        const l = shell.readShortcutLink(file);
+        if ((l.target || '').toLowerCase() !== exe || (l.icon || '').toLowerCase() === ico.toLowerCase()) continue;
+        if (shell.writeShortcutLink(file, 'update', { icon: ico, iconIndex: 0 })) changed++;
+      } catch {}
+    }
+  }
+  store.setSettings({ shortcutIcon: LOGO_ICON });
+  if (changed) { try { require('child_process').spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'ie4uinit.exe'), ['-show'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch {} }
+}
 
 if (process.env.KERN_SELFTEST && !app.isPackaged) {
   app.whenReady().then(() => setTimeout(() => require(process.env.KERN_SELFTEST)({ app, get win() { return win; }, get popupView() { return popupView; }, get pop() { return pop; }, predictorOff: (off) => { if (predictor) predictor.disabled = !!off; }, get predictor() { return predictor; }, tabs, createTab, activateTab, closeTab, sleepTab, store, downloader, media, session }), 1500));

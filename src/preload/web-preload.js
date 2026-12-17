@@ -252,6 +252,7 @@ if (location.protocol === 'kernel:') {
 
   // ---------------- Media in the DOM ----------------
   const sent = new Set(), sentDur = new Set();
+  let sentHasVideo = false;
   function abs(u) { try { return new URL(u, location.href).href; } catch { return ''; } }
   function biggestSrcset(srcset) {
     let best = '', bw = 0;
@@ -275,6 +276,7 @@ if (location.protocol === 'kernel:') {
       sent.add(url); if (extra.duration) sentDur.add(url);
       out.push({ url, type, ...extra });
     };
+    if (!sentHasVideo && document.querySelector('video')) { sentHasVideo = true; ipcRenderer.send('web:has-video'); }
     for (const v of document.querySelectorAll('video, audio')) {
       const type = v.tagName === 'VIDEO' ? 'video' : 'audio';
       const src = v.currentSrc || v.src;
@@ -309,7 +311,8 @@ if (location.protocol === 'kernel:') {
       { not: { selector_matches: '[download], [rel~="nofollow"], [target="_blank"], [data-turbo="false"]' } }] };
     const s = document.createElement('script');
     s.type = 'speculationrules'; s.dataset.kernelRules = '1';
-    s.textContent = JSON.stringify({ prerender: [{ where, eagerness: 'moderate' }], prefetch: [{ where, eagerness: 'moderate' }] });
+    // prefetch only: prerendered pages are never shown in Electron, they only cost CPU and memory
+    s.textContent = JSON.stringify({ prefetch: [{ where, eagerness: 'moderate' }] });
     document.head.appendChild(s);
   }
   ipcRenderer.invoke('web:page-config').then(c => {
@@ -469,6 +472,8 @@ function youtubeShield() {
     skipAd();
   }
   // the player is created later (also after navigating within YouTube)
-  const iv = setInterval(() => { watchPlayer(); if (watching) clearInterval(iv); }, 500);
+  // (looks for at most 30 s: on pages without a player, e.g. the home feed, the next navigation event takes over)
+  let tries = 0;
+  const iv = setInterval(() => { watchPlayer(); if (watching || ++tries > 60) clearInterval(iv); }, 500);
   document.addEventListener('yt-navigate-finish', () => { watchPlayer(); skipAd(); });
 }

@@ -81,12 +81,30 @@ class Downloader extends EventEmitter {
     };
   }
 
-  _emit(i) { this.emit('update', this._public(i)); }
+  _emit(i) {
+    const now = Date.now();
+    if (i.state === i._lastState && now - (i._lastEmit || 0) < 250) {
+      if (!i._emitT) i._emitT = setTimeout(() => { i._emitT = null; this._emit(i); }, 250 - (now - (i._lastEmit || 0)));
+      return;
+    }
+    clearTimeout(i._emitT); i._emitT = null;
+    i._lastState = i.state; i._lastEmit = now;
+    this.emit('update', this._public(i));
+  }
+  // shown in the downloads panel right away, while Kernel checks the server
+  _placeholder(url, filename, total = 0) {
+    const id = crypto.randomUUID();
+    const i = { id, url, filename: filename || 'download', savePath: '', total, received: 0, state: 'progressing', speed: 0,
+      connections: 1, started: Date.now(), engine: 'kern', _ctrls: [], _last: { t: Date.now(), b: 0 }, starting: true };
+    this.items.set(id, i);
+    this._emit(i);
+    return i;
+  }
 
   // Checks whether the server supports partial downloads. Returns {size, name} or null.
   async probe(ses, url, referrer, hint = '') {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 8000);
+    const t = setTimeout(() => ctrl.abort(), 4000);
     try {
       this.beforeFetch?.(url);
       const res = await ses.fetch(url, { headers: { Range: 'bytes=0-0', ...refererFor(url, referrer) }, signal: ctrl.signal, redirect: 'follow' });
@@ -106,22 +124,25 @@ class Downloader extends EventEmitter {
     const s = this.getSettings();
     const url = item.getURL();
     const total = item.getTotalBytes();
-    const tryFast = s.fastDownloads && /^https?:/.test(url) && (total === 0 || total >= MIN_SPLIT_SIZE);
-    if (tryFast) {
-      item.pause();
-      const info = await this.probe(ses, url, referrer, hint);
-      if (info && info.size >= MIN_SPLIT_SIZE && item.getState() !== 'cancelled') {
-        item.cancel();
-        this.startSegmented(ses, { url: info.finalUrl, size: info.size, savePath, referrer });
-        return;
-      }
-      if (item.getState() !== 'cancelled') item.resume();
+    const tryFast = s.fastDownloads && /^https?:/.test(url) && total >= MIN_SPLIT_SIZE;
+    if (!tryFast) return this._trackChromium(item, savePath);
+    // big file: shown at once; meanwhile check whether the server allows several connections
+    item.pause();
+    const ph = this._placeholder(url, path.basename(savePath), total);
+    let info = null;
+    try { info = await this.probe(ses, url, referrer); } catch {}
+    if (ph.state === 'cancelled') { try { item.cancel(); } catch {} return; }
+    if (info && info.size >= MIN_SPLIT_SIZE && item.getState() !== 'cancelled') {
+      item.cancel();
+      this.startSegmented(ses, { url: info.finalUrl, size: info.size, savePath, referrer, id: ph.id });
+      return;
     }
-    this._trackChromium(item, savePath);
+    if (item.getState() !== 'cancelled') item.resume();
+    this._trackChromium(item, savePath, ph.id);
   }
 
-  _trackChromium(item, savePath) {
-    const id = crypto.randomUUID();
+  _trackChromium(item, savePath, reuseId) {
+    const id = reuseId || crypto.randomUUID();
     const i = { id, url: item.getURL(), filename: path.basename(savePath), savePath, total: item.getTotalBytes(), received: item.getReceivedBytes(),
       state: 'progressing', speed: 0, connections: 1, started: Date.now(), engine: 'chromium', _item: item, _last: { t: Date.now(), b: 0 } };
     this.items.set(id, i);
@@ -156,18 +177,22 @@ class Downloader extends EventEmitter {
   async download(ses, url, { filename, saveDir, referrer, hint } = {}) {
     const s = this.getSettings();
     hint = hint ? sanitize(hint).slice(0, 120) : '';
+    // visible in the panel immediately
+    let guess = filename || hint; try { guess = guess || decodeURIComponent(new URL(url).pathname.split('/').pop()); } catch {}
+    const ph = this._placeholder(url, guess || 'download');
     if (s.fastDownloads) {
       const info = await this.probe(ses, url, referrer, hint);
+      if (ph.state === 'cancelled') return ph.id;
       if (info && info.size >= MIN_SPLIT_SIZE) {
-        return this.startSegmented(ses, { url: info.finalUrl, size: info.size, filename: sanitize(filename || info.name), saveDir, referrer });
+        return this.startSegmented(ses, { url: info.finalUrl, size: info.size, filename: sanitize(filename || info.name), saveDir, referrer, id: ph.id });
       }
     }
-    return this.startSingle(ses, { url, filename, saveDir, referrer, hint });
+    return this.startSingle(ses, { url, filename, saveDir, referrer, hint, id: ph.id });
   }
 
   // Simple stream download (for small files / without range support)
-  async startSingle(ses, { url, filename, saveDir, referrer, hint }) {
-    const id = crypto.randomUUID();
+  async startSingle(ses, { url, filename, saveDir, referrer, hint, id: reuseId }) {
+    const id = reuseId || crypto.randomUUID();
     const i = { id, url, filename: filename || 'download', savePath: '', total: 0, received: 0, state: 'progressing', speed: 0,
       connections: 1, started: Date.now(), engine: 'kern', _ctrls: [], _last: { t: Date.now(), b: 0 } };
     this.items.set(id, i);
@@ -201,10 +226,10 @@ class Downloader extends EventEmitter {
   }
 
   // Parallel download in parts
-  startSegmented(ses, { url, size, filename, saveDir, referrer, savePath }) {
+  startSegmented(ses, { url, size, filename, saveDir, referrer, savePath, id: reuseId }) {
     const s = this.getSettings();
     const conns = Math.max(1, Math.min(32, Number(s.downloadConnections) || 8));
-    const id = crypto.randomUUID();
+    const id = reuseId || crypto.randomUUID();
     savePath = savePath || uniquePath(saveDir, sanitize(filename));
     const partSize = Math.ceil(size / conns);
     const parts = [];

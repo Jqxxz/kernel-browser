@@ -58,6 +58,7 @@ function render() {
 }
 
 function bind() {
+  kern.call('hw').then(h => { if (h) $('#hw-note').textContent = `This computer: ${h.mem} GB memory, ${h.cores} cores${h.lowEnd ? ' – Old PC is recommended.' : '.'}`; }).catch(() => {});
   $('#customize-toolbar').onclick = () => kern.call('customize-toolbar');
   for (const el of $$('[data-key]')) {
     const k = el.dataset.key;

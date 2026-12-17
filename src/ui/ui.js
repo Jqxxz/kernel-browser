@@ -6,7 +6,8 @@ let bookmarks = [];
 let state = { tabs: [], activeId: null, active: null };
 let panel = null; // 'downloads' | 'media' | null
 const downloads = new Map();
-let mediaFilter = 'all';
+let mediaFilter = 'video';
+const MEDIA_MAX = 10; // per category, best first
 let addressDirty = false;
 const addr = document.getElementById('address');
 
@@ -39,6 +40,7 @@ function applySettings(s) {
   const root = document.documentElement;
   const dark = s.theme === 'dark' || (s.theme === 'system' && darkMq.matches);
   root.dataset.theme = dark ? 'dark' : 'light';
+  root.dataset.perf = s.performanceMode || 'optimized';
   root.style.setProperty('--accent', s.accent);
   const tb = s.toolbar || {};
   $('#media-btn').dataset.off = tb.media === false ? '1' : '';
@@ -225,6 +227,10 @@ function renderTabs() {
       });
     }
     if (wrap.children[i] !== el) wrap.insertBefore(el, wrap.children[i] || null);
+    // unchanged tab -> no DOM work (the tab list is sent many times while pages load)
+    const sig = [t.id === state.activeId, t.sleeping, t.private, t.pinned, t.title, t.url, t.loading, t.favicon, t.audible, t.muted].join('\u0001');
+    if (el._sig === sig) return;
+    el._sig = sig;
     el.classList.toggle('active', t.id === state.activeId);
     el.classList.toggle('sleeping', t.sleeping);
     el.classList.toggle('private', !!t.private);
@@ -271,9 +277,16 @@ function renderToolbar() {
   reload.dataset.icon = a.loading ? 'stop' : 'reload';
   reload.title = a.loading ? 'Stop loading (Esc)' : 'Reload (F5)';
   applyIcons($('#toolbar'));
-  if (!addressDirty || document.activeElement !== $('#address')) {
-    $('#address').value = prettyUrl(a.url);
+  // never touch the address bar while you're in it: pages like YouTube keep changing their address,
+  // which used to drop the selection so typing got appended to the old URL
+  if (document.activeElement !== addr) {
+    const v = prettyUrl(a.url);
+    if (addr.value !== v) addr.value = v;
     addressDirty = false;
+  } else if (!addressDirty) {
+    const v = prettyUrl(a.url);
+    const all = addr.selectionStart === 0 && addr.selectionEnd === addr.value.length;
+    if (addr.value !== v) { addr.value = v; if (all) addr.select(); }
   }
   const sec = $('#security');
   const internal = a.url.startsWith('kernel://');
@@ -523,12 +536,25 @@ async function renderMedia() {
   const a = state.active || {};
   const hasVideo = items.some(m => m.type === 'video' || m.type === 'stream');
   $('#ytdlp-box').hidden = !(a.ytdlpSite || hasVideo);
-  const filtered = items.filter(m => mediaFilter === 'all' || m.type === mediaFilter || (mediaFilter === 'video' && m.type === 'stream'));
+  const cat = (m) => m.type === 'stream' ? 'video' : m.type;
+  for (const b of $('#media-filter').querySelectorAll('button')) {
+    const n = items.filter(m => cat(m) === b.dataset.f).length;
+    b.querySelector('.n').textContent = n ? (n > MEDIA_MAX ? MEDIA_MAX + '+' : n) : '';
+  }
+  const filtered = items.filter(m => cat(m) === mediaFilter).slice(0, MEDIA_MAX);
   $('#media-empty').hidden = filtered.length > 0;
-  $('#media-all').hidden = !items.some(m => m.type === 'image');
+  const what = { video: 'videos', image: 'images', audio: 'audio' }[mediaFilter];
+  $('#media-empty').textContent = settings.mediaSniffer ? `No ${what} found yet. Play a video briefly and it will show up here.`
+    : `No ${what} found. Play the video briefly, then press Scan again` + (mediaFilter === 'video' && !$('#ytdlp-box').hidden ? ' – or use Download video above.' : '.');
+  $('#media-all').hidden = mediaFilter !== 'image' || !filtered.length;
+  $('#media-rescan').hidden = !!settings.mediaSniffer;
   const list = $('#media-list');
+  // rebuild only when something really changed (no flicker, no wasted work)
+  const sig = mediaFilter + '|' + filtered.map(m => m.id + ':' + (m.duration || 0) + ':' + (m.height || 0) + ':' + (m.size || 0)).join(',');
+  if (list.dataset.sig === sig) return;
+  list.dataset.sig = sig;
   list.innerHTML = '';
-  for (const m of filtered.slice(0, 300)) {
+  for (const m of filtered) {
     const el = document.createElement('div');
     el.className = 'media';
     const label = { video: 'Video', image: 'Image', audio: 'Audio', stream: 'Stream (m3u8)' }[m.type];
@@ -553,10 +579,12 @@ $('#media-filter').addEventListener('click', (e) => {
 function renderSniff() {
   const on = !!settings.mediaSniffer;
   $('#sniff-toggle').checked = on;
-  $('#sniff-state').textContent = on ? 'Looks for videos and images on every page.' : 'Off – saves performance. Searching only happens while this panel is open.';
+  $('#sniff-state').textContent = on ? 'Looks for videos and images on every page.' : 'Off – saves performance. Kernel looks once when you open this panel; use Scan again for new items.';
+  $('#media-rescan').hidden = on;
 }
 $('#sniff-toggle').onchange = (e) => { api.call('media-auto', e.target.checked); settings.mediaSniffer = e.target.checked; renderSniff(); };
 $('#media-all').onclick = () => api.call('media-download-all', 'image');
+$('#media-rescan').onclick = () => { $('#media-list').dataset.sig = ''; api.call('media-scan'); };
 // Quality picker: "Download video" lists the resolutions the video really has
 let ytQualityFor = '';
 $('#yt-video').onclick = async () => {

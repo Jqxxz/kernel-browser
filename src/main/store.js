@@ -22,7 +22,9 @@ const DEFAULT_SETTINGS = {
   newTabBgStamp: 0,
   importOffered: false,
   // Performance
-  performanceMode: 'optimized',      // 'optimized' (Turbo) | 'normal'
+  performanceMode: 'optimized',      // 'optimized' (Turbo) | 'normal' | 'lite' (Old PC)
+  hardwareChecked: false,            // first start: weak PCs are switched to Old-PC mode once
+  shortcutIcon: '',                  // logo version the desktop/start menu shortcuts were updated to
   instantLinks: true,
   preloadNewTab: false,              // keep a new tab preloaded (faster Ctrl+T, but ~90 MB more RAM)                // Turbo: preload links on hover
   ramSaver: true,
@@ -90,12 +92,13 @@ class Store {
   _write(name, data, immediate = false) {
     const doWrite = () => {
       const tmp = this._file(name + '.tmp');
-      fs.writeFileSync(tmp, JSON.stringify(data, null, 1));
+      // big lists (history) compact, and written at most every 3 s: every page visit used to rewrite ~1.4 MB
+      fs.writeFileSync(tmp, name === 'history.json' ? JSON.stringify(data) : JSON.stringify(data, null, 1));
       fs.renameSync(tmp, this._file(name));
     };
     clearTimeout(this._timers[name]);
     if (immediate) return doWrite();
-    this._timers[name] = setTimeout(doWrite, 400);
+    this._timers[name] = setTimeout(doWrite, name === 'history.json' ? 3000 : 400);
   }
 
   flush() {

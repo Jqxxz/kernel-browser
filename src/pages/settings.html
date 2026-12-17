@@ -56,15 +56,20 @@
   <h1>Performance</h1>
   <div class="group">
     <div class="opt"><div><b>Mode</b>
-      <p class="muted small">Turbo gets the most out of Kernel. Use Normal only if a page shows graphics glitches.</p>
+      <p class="muted small">Turbo gets the most out of fast computers. Old PC keeps Kernel light and smooth on older or slower computers. <span id="hw-note"></span></p>
       <p class="small restart-note" id="perf-note" hidden>Fully active after a restart. <button class="btn sm" id="restart">Restart</button></p></div>
-      <div class="seg" data-key="performanceMode"><button data-v="optimized">Turbo</button><button data-v="normal">Normal</button></div></div>
+      <div class="seg" data-key="performanceMode"><button data-v="optimized">Turbo</button><button data-v="normal">Normal</button><button data-v="lite">Old PC</button></div></div>
     <div class="pad turbo-list" data-show="performanceMode=optimized">
       <div><b>Instant links</b> – when you point at a link, the page already loads in the background. When you click, it's usually there instantly.</div>
       <div><b>Ready new tab</b> – a new tab is kept loaded and appears without any wait.</div>
       <div><b>Pre-warmed connections</b> – to your most visited sites and your search engine, right at startup.</div>
       <div><b>Script cache</b> – big sites like YouTube start faster on your next visit.</div>
-      <div><b>1 GB cache</b>, GPU rasterization, QUIC networking and instant back/forward.</div>
+      <div><b>1 GB cache</b>, faster downloads and instant back/forward.</div>
+    </div>
+    <div class="pad turbo-list" data-show="performanceMode=lite">
+      <div><b>Fewer processes</b> – tabs share processes, so Kernel needs much less memory.</div>
+      <div><b>No background work</b> – no preloading of links or connections, no smooth-scroll animation.</div>
+      <div><b>Tabs sleep sooner</b> – tabs you aren't using are put to sleep after 10 minutes.</div>
     </div>
     <div class="opt" data-show="performanceMode=optimized"><div><b>Instant links</b><p class="muted small">Uses a bit more data. Logout, delete and download links are never preloaded.</p></div>
       <input type="checkbox" class="switch" data-key="instantLinks"></div>

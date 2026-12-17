@@ -278,3 +278,7 @@ button { font: inherit; color: inherit; }
 /* pinned tabs: icon only */
 .tab.pinned { width: 40px; min-width: 40px; flex: none; padding: 0; justify-content: center; }
 .tab.pinned .title, .tab.pinned .close, .tab.pinned .snd { display: none; }
+#media-filter .n { font-size: 11px; opacity: .75; margin-left: 2px; font-variant-numeric: tabular-nums; }
+/* Old-PC mode: no transitions or animations in the browser frame (except the loading spinner) */
+:root[data-perf="lite"] *, :root[data-perf="lite"] *::before, :root[data-perf="lite"] *::after { transition: none !important; }
+:root[data-perf="lite"] #loadbar i { animation-duration: 2.2s; }
