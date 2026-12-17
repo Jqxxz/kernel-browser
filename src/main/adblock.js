@@ -123,6 +123,8 @@ class AdBlock {
       else frame.executeJavaScript(`(()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(r.styles)};(document.head||document.documentElement).appendChild(s)})()`).catch(() => {});
     }
     // each script in its own scope, otherwise declarations collide (e.g. "JSONPath") and everything breaks
+    // YouTube has Kernel's own shield (runs earlier, at document start); the generic scriptlets would only collide with it
+    if (/(^|\.)youtube\.com$/.test(p.hostname || '')) return;
     if (r.scripts?.length) frame.executeJavaScript(r.scripts.map(x => `try{(function(){${x}\n})();}catch(e){}`).join('\n'), false).catch(() => {});
   }
 

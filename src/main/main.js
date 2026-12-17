@@ -1266,6 +1266,8 @@ function setupIpc() {
   ipcMain.on('web:pw-auto-used', (e) => loginPending.delete(e.sender.id)); // only once, so a login loop can never happen
 
   ipcMain.handle('web:media-auto', () => !!S().mediaSniffer);
+  // YouTube shield on/off (sync, asked once at the very start of a YouTube page)
+  ipcMain.on('web:yt-shield', (e) => { e.returnValue = !!S().adblock && !!adblock?.engine && !adblock.allowed('youtube.com'); });
   ipcMain.handle('web:page-config', (e) => ({ mediaAuto: !!S().mediaSniffer, instantLinks: turbo() && S().instantLinks !== false && !tabByWc(e.sender)?.private }));
   ipcMain.on('web:media', (e, items) => {
     if (!(S().mediaSniffer || mediaPanelOpen) || !Array.isArray(items)) return;

@@ -9,6 +9,10 @@ if (location.protocol === 'kernel:') {
     onSettings: (fn) => ipcRenderer.on('settings', (_e, s) => fn(s)),
   });
 } else if (/^https?:$/.test(location.protocol)) {
+  // YouTube ad shield: page-world script at document start (before YouTube's own code), like Brave
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) {
+    try { if (ipcRenderer.sendSync('web:yt-shield')) contextBridge.executeInMainWorld({ func: youtubeShield }); } catch {}
+  }
   // Passkeys: sites like Google ask for a passkey automatically on load -> on Windows the
   // "Choose a passkey" window pops up every time. Kernel only allows passkey requests right after a user click.
   try {
@@ -317,4 +321,125 @@ if (location.protocol === 'kernel:') {
   let playT = null;
   document.addEventListener('play', () => { if (!mediaAuto) return; clearTimeout(playT); playT = setTimeout(scanMedia, 400); }, true);
   ipcRenderer.on('kernel:scan-media', () => scanMedia());
+}
+
+// ---------------- YouTube ad shield ----------------
+// YouTube ad shield. Runs in the page's own world BEFORE YouTube's scripts (injected by web-preload.js
+// at document start), the same way Brave applies its YouTube rules natively. Four layers:
+//  1. the player data embedded in the page (ytInitialPlayerResponse) is stripped of ads when it is set
+//  2. every JSON YouTube parses and every player/next API response is stripped of ad entries
+//  3. ad elements in the page (feed ads, banners, overlays) are hidden with CSS
+//  4. fallback: if an ad still starts playing, it's muted, skipped to the end and the skip button pressed
+function youtubeShield() {
+  if (window.__kernelYt) return;
+  Object.defineProperty(window, '__kernelYt', { value: true });
+
+  const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
+  const hasAds = (o) => o && typeof o === 'object' && AD_KEYS.some(k => k in o);
+  function prune(o) {
+    if (!o || typeof o !== 'object') return o;
+    for (const k of AD_KEYS) if (k in o) delete o[k];
+    if (o.playerResponse && typeof o.playerResponse === 'object') prune(o.playerResponse);
+    if (Array.isArray(o)) for (const x of o) if (x && x.playerResponse) prune(x.playerResponse);
+    return o;
+  }
+
+  // keep our wrappers looking native (YouTube checks some functions for tampering)
+  const nativeToString = Function.prototype.toString;
+  const masks = new WeakMap();
+  const mask = (fn, orig) => { masks.set(fn, nativeToString.call(orig)); return fn; };
+  Function.prototype.toString = mask(function toString() { return masks.has(this) ? masks.get(this) : nativeToString.call(this); }, nativeToString);
+
+  // 1) player data embedded in the page
+  let initial;
+  try {
+    Object.defineProperty(window, 'ytInitialPlayerResponse', {
+      configurable: true, enumerable: true,
+      get() { return initial; },
+      set(v) { initial = prune(v); },
+    });
+  } catch {}
+
+  // 2a) JSON.parse
+  const nativeParse = JSON.parse;
+  JSON.parse = mask(function parse(text, reviver) {
+    const r = nativeParse.call(this, text, reviver);
+    try { if (r && typeof r === 'object' && (hasAds(r) || r.playerResponse)) prune(r); } catch {}
+    return r;
+  }, nativeParse);
+
+  // 2b) fetch: player / next responses (clicking from video to video)
+  const API = /\/youtubei\/v1\/(player|next|reel\/reel_watch_sequence|get_watch)/;
+  const nativeFetch = window.fetch;
+  window.fetch = mask(async function fetch(input, init) {
+    const res = await nativeFetch.apply(this, arguments);
+    try {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (API.test(url) && res.ok) {
+        const text = await res.clone().text();
+        if (/"(adPlacements|playerAds|adSlots)"/.test(text)) {
+          const body = JSON.stringify(prune(nativeParse(text)));
+          return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+        }
+      }
+    } catch {}
+    return res;
+  }, nativeFetch);
+
+  // 2c) XHR (older code paths)
+  const XHR = XMLHttpRequest.prototype;
+  const nativeOpen = XHR.open;
+  XHR.open = mask(function open(method, url) { this.__kUrl = String(url || ''); return nativeOpen.apply(this, arguments); }, nativeOpen);
+  for (const prop of ['responseText', 'response']) {
+    const d = Object.getOwnPropertyDescriptor(XHR, prop);
+    if (!d || !d.get) continue;
+    Object.defineProperty(XHR, prop, {
+      configurable: true, enumerable: d.enumerable,
+      get: mask(function () {
+        const v = d.get.call(this);
+        try {
+          if (this.readyState === 4 && API.test(this.__kUrl || '') && typeof v === 'string' && /"(adPlacements|playerAds|adSlots)"/.test(v)) {
+            return JSON.stringify(prune(nativeParse(v)));
+          }
+          if (this.readyState === 4 && API.test(this.__kUrl || '') && v && typeof v === 'object') return prune(v);
+        } catch {}
+        return v;
+      }, d.get),
+    });
+  }
+
+  // 3) hide ad elements and YouTube's "ad blockers are not allowed" dialog
+  const css = `
+    #masthead-ad, ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-banner-promo-renderer, ytd-statement-banner-renderer,
+    ytd-promoted-sparkles-web-renderer, ytd-promoted-video-renderer, ytd-display-ad-renderer, ytd-companion-slot-renderer,
+    ytd-action-companion-ad-renderer, ytd-player-legacy-desktop-watch-ads-renderer, #player-ads, .ytd-merch-shelf-renderer,
+    ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer), ytd-reel-video-renderer:has(.ytd-ad-slot-renderer),
+    .ytp-ad-overlay-container, .ytp-ad-image-overlay, .ytp-featured-product, ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+    tp-yt-paper-dialog:has(ytd-enforcement-message-view-model), ytd-enforcement-message-view-model { display: none !important; }`;
+  const addStyle = () => { const s = document.createElement('style'); s.textContent = css; (document.head || document.documentElement).appendChild(s); };
+  if (document.documentElement) addStyle(); else document.addEventListener('DOMContentLoaded', addStyle, { once: true });
+
+  // 4) fallback: an ad slipped through -> mute, jump to its end, press skip
+  function skipAd() {
+    const player = document.querySelector('#movie_player');
+    if (!player || !player.classList.contains('ad-showing')) return;
+    const v = player.querySelector('video');
+    if (v) {
+      v.muted = true;
+      try { v.playbackRate = 16; } catch {}
+      if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration;
+    }
+    for (const b of document.querySelectorAll('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[id^="skip-button"]')) b.click();
+  }
+  let watching = null;
+  function watchPlayer() {
+    const player = document.querySelector('#movie_player');
+    if (!player || watching === player) return;
+    watching = player;
+    new MutationObserver(skipAd).observe(player, { attributes: true, attributeFilter: ['class'] });
+    skipAd();
+  }
+  // the player is created later (also after navigating within YouTube)
+  const iv = setInterval(() => { watchPlayer(); if (watching) clearInterval(iv); }, 500);
+  document.addEventListener('yt-navigate-finish', () => { watchPlayer(); skipAd(); });
 }

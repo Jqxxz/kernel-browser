@@ -27,4 +27,4 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .row { display:flex; align-items:center; gap: 8px; }
 .grow { flex: 1; }
 [hidden] { display: none !important; }
-.ico { width: 16px; height: 16px; flex: none; }
+.ico { width: 18px; height: 18px; flex: none; }
