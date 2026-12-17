@@ -1063,7 +1063,12 @@ function setupIpc() {
       case 'media-scan': t?.wc?.send('kernel:scan-media'); return;
       case 'media-panel': mediaPanelOpen = !!a[0]; updateSniffer(); return;
       case 'media-auto': store.setSettings({ mediaSniffer: !!a[0] }); updateSniffer(); broadcastSettings(); return;
-      case 'media-list': return t?.wc ? media.list(t.wc.id) : [];
+      case 'media-list': {
+        if (!t?.wc) return [];
+        const need = media.needDuration(t.wc.id);
+        if (need.length) t.wc.send('kernel:media-durations', need);
+        return media.list(t.wc.id).map(({ _durAsked, ...m }) => m);
+      }
       case 'media-download': downloadMedia(a[0], t); return;
       case 'media-download-all': { const list = t?.wc ? media.list(t.wc.id).filter(m => m.type === a[0]) : []; list.forEach(m => downloadMedia(m.url, t)); return list.length; }
       case 'ytdlp': if (t) startYtDlp(t.url, !!a[0]); return;
@@ -1269,6 +1274,9 @@ function setupIpc() {
   // YouTube shield on/off (sync, asked once at the very start of a YouTube page)
   ipcMain.on('web:yt-shield', (e) => { e.returnValue = !!S().adblock && !!adblock?.engine && !adblock.allowed('youtube.com'); });
   ipcMain.handle('web:page-config', (e) => ({ mediaAuto: !!S().mediaSniffer, instantLinks: turbo() && S().instantLinks !== false && !tabByWc(e.sender)?.private }));
+  ipcMain.on('web:media-duration', (e, url, seconds) => {
+    if (typeof url === 'string' && tabByWc(e.sender)) media.setDuration(e.sender.id, url, Number(seconds) || 0);
+  });
   ipcMain.on('web:media', (e, items) => {
     if (!(S().mediaSniffer || mediaPanelOpen) || !Array.isArray(items)) return;
     const tab = tabByWc(e.sender); if (!tab) return;

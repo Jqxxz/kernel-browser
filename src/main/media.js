@@ -71,7 +71,13 @@ class MediaSniffer {
     let map = this.byTab.get(tabId);
     if (!map) { map = new Map(); this.byTab.set(tabId, map); }
     const existing = map.get(m.url);
-    if (existing) { if (m.size && !existing.size) existing.size = m.size; return; }
+    if (existing) {
+      let changed = false;
+      if (m.size && !existing.size) existing.size = m.size;
+      if (m.duration && !existing.duration) { existing.duration = m.duration; changed = true; }
+      if (changed) this._notify(tabId);
+      return;
+    }
     if (map.size > 600) return;
     map.set(m.url, { id: crypto.randomUUID(), name: this._name(m.url, m.mime), ...m, found: Date.now() });
     this._notify(tabId);
@@ -83,7 +89,7 @@ class MediaSniffer {
       if (!it || typeof it.url !== 'string') continue;
       if (it.type === 'image' && it.w && it.h && it.w * it.h < 120 * 120) continue;
       if (it.type === 'image' && /\.svg(\?|$)/i.test(it.url)) continue; // logos/icons
-      this.add(tabId, { url: it.url, type: it.type, mime: '', size: 0, source: 'page', w: it.w, h: it.h, poster: it.poster });
+      this.add(tabId, { url: it.url, type: it.type, mime: '', size: 0, source: 'page', w: it.w, h: it.h, poster: it.poster, duration: Number(it.duration) || 0 });
     }
   }
 
@@ -103,6 +109,21 @@ class MediaSniffer {
     this['_t' + tabId] = setTimeout(() => this.listeners.forEach(fn => fn(tabId)), 250);
   }
   onChange(fn) { this.listeners.add(fn); }
+
+  // videos/audio whose length isn't known yet (each asked only once)
+  needDuration(tabId) {
+    const out = [];
+    for (const m of this.byTab.get(tabId)?.values() || []) {
+      if ((m.type === 'video' || m.type === 'audio') && !m.duration && !m._durAsked) { m._durAsked = true; out.push({ url: m.url, type: m.type }); }
+    }
+    return out;
+  }
+  setDuration(tabId, url, seconds) {
+    const m = this.byTab.get(tabId)?.get(url);
+    if (!m) return;
+    m._durAsked = true;
+    if (seconds > 0 && !m.duration) { m.duration = Math.round(seconds); this._notify(tabId); }
+  }
 
   list(tabId) { return [...(this.byTab.get(tabId)?.values() || [])].sort((a, b) => order(a) - order(b) || (b.size || 0) - (a.size || 0)); }
   count(tabId) { return this.byTab.get(tabId)?.size || 0; }

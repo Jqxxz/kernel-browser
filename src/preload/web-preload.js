@@ -251,7 +251,7 @@ if (location.protocol === 'kernel:') {
   ipcRenderer.on('kernel:check-login', () => { closedHere = false; checkLogin(); watchForLogin(10000); });
 
   // ---------------- Media in the DOM ----------------
-  const sent = new Set();
+  const sent = new Set(), sentDur = new Set();
   function abs(u) { try { return new URL(u, location.href).href; } catch { return ''; } }
   function biggestSrcset(srcset) {
     let best = '', bw = 0;
@@ -266,14 +266,22 @@ if (location.protocol === 'kernel:') {
     const out = [];
     const push = (url, type, extra = {}) => {
       url = abs(url);
-      if (!/^https?:/.test(url) || sent.has(url)) return;
-      sent.add(url); out.push({ url, type, ...extra });
+      if (!/^https?:/.test(url)) return;
+      if (sent.has(url)) {
+        // length becomes known only after the video's metadata loaded: send it once more
+        if (extra.duration && !sentDur.has(url)) { sentDur.add(url); out.push({ url, type, duration: extra.duration }); }
+        return;
+      }
+      sent.add(url); if (extra.duration) sentDur.add(url);
+      out.push({ url, type, ...extra });
     };
     for (const v of document.querySelectorAll('video, audio')) {
       const type = v.tagName === 'VIDEO' ? 'video' : 'audio';
       const src = v.currentSrc || v.src;
-      if (src && !src.startsWith('blob:')) push(src, type, { poster: v.poster ? abs(v.poster) : '' });
-      for (const s of v.querySelectorAll('source')) if (s.src && !s.src.startsWith('blob:')) push(s.src, type);
+      const duration = isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration) : 0;
+      if (src && !src.startsWith('blob:')) push(src, type, { poster: v.poster ? abs(v.poster) : '', duration });
+      for (const s of v.querySelectorAll('source')) if (s.src && !s.src.startsWith('blob:')) push(s.src, type, { duration: s.src === src ? duration : 0 });
+      if (!duration && !v.__kDur) { v.__kDur = true; v.addEventListener('loadedmetadata', () => scanMedia(), { once: true }); }
     }
     for (const img of document.images) {
       const big = biggestSrcset(img.srcset) || img.currentSrc || img.src;
@@ -321,6 +329,27 @@ if (location.protocol === 'kernel:') {
   let playT = null;
   document.addEventListener('play', () => { if (!mediaAuto) return; clearTimeout(playT); playT = setTimeout(scanMedia, 400); }, true);
   ipcRenderer.on('kernel:scan-media', () => scanMedia());
+  // length of videos only seen in the network traffic: load just their metadata (a few KB), 3 at a time
+  ipcRenderer.on('kernel:media-durations', async (_e, items) => {
+    const probe = (it) => new Promise((resolve) => {
+      const el = document.createElement(it.type === 'audio' ? 'audio' : 'video');
+      let done = false;
+      const end = (d) => { if (done) return; done = true; clearTimeout(t); el.removeAttribute('src'); try { el.load(); } catch {} resolve(d); };
+      const t = setTimeout(() => end(0), 8000);
+      el.preload = 'metadata'; el.muted = true;
+      el.onloadedmetadata = () => end(isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration) : 0);
+      el.onerror = () => end(0);
+      el.src = it.url;
+    });
+    const queue = (items || []).slice(0, 30);
+    const worker = async () => {
+      for (let it; (it = queue.shift());) {
+        const d = await probe(it);
+        ipcRenderer.send('web:media-duration', it.url, d);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+  });
 }
 
 // ---------------- YouTube ad shield ----------------

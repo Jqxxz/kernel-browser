@@ -194,7 +194,10 @@ button { font: inherit; color: inherit; }
 
 .media { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--field); }
 .media .thumb { width: 52px; height: 40px; flex: none; border-radius: 4px; background: var(--bg) center/cover no-repeat; display: grid; place-items: center; color: var(--muted); }
+.media .thumb { position: relative; }
 .media .thumb svg { width: 20px; height: 20px; }
+.media .thumb .len { position: absolute; right: 2px; bottom: 2px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.78);
+  color: #fff; font-size: 10.5px; line-height: 15px; font-variant-numeric: tabular-nums; }
 .media .info { flex: 1; min-width: 0; }
 .media .info .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .media .info .meta { color: var(--muted); font-size: 12px; }

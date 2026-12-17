@@ -387,6 +387,11 @@ $('#dl-folder').onclick = () => api.call('dl-folder');
 $('#dl-clear').onclick = async () => { await api.call('dl-clear'); loadDownloads(); };
 
 // Media
+function fmtDuration(s) {
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
 let mediaSeq = 0;
 async function renderMedia() {
   const seq = ++mediaSeq;
@@ -405,8 +410,9 @@ async function renderMedia() {
     el.className = 'media';
     const label = { video: 'Video', image: 'Image', audio: 'Audio', stream: 'Stream (m3u8)' }[m.type];
     const dims = m.w && m.h ? ` · ${m.w}×${m.h}` : '';
-    el.innerHTML = `<div class="thumb">${m.type === 'image' ? '' : icon(m.type)}</div>
-      <div class="info"><div class="name" title="${esc(m.url)}">${esc(m.name)}</div><div class="meta">${label}${m.size ? ' · ' + fmtBytes(m.size) : ''}${dims}</div></div>
+    const len = m.duration ? fmtDuration(m.duration) : '';
+    el.innerHTML = `<div class="thumb">${m.type === 'image' ? '' : icon(m.type)}${len ? `<span class="len">${len}</span>` : ''}</div>
+      <div class="info"><div class="name" title="${esc(m.url)}">${esc(m.name)}</div><div class="meta">${label}${len ? ' · ' + len : ''}${m.size ? ' · ' + fmtBytes(m.size) : ''}${dims}</div></div>
       <button class="icon-btn small" title="Download" data-icon="download"></button>`;
     if (m.type === 'image') el.querySelector('.thumb').style.backgroundImage = `url("${m.url.replace(/"/g, '%22')}")`;
     else if (m.poster) el.querySelector('.thumb').style.backgroundImage = `url("${m.poster.replace(/"/g, '%22')}")`;
