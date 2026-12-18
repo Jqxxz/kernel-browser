@@ -6,6 +6,7 @@ const { pathToFileURL } = require('url');
 const { Store } = require('./store');
 const { Downloader, uniquePath, sanitize } = require('./downloader');
 const { MediaSniffer } = require('./media');
+const { Converter } = require('./converter');
 const importer = require('./importer');
 const firefox = require('./firefox');
 const extensions = require('./extensions');
@@ -82,6 +83,7 @@ let activeId = null;
 let nextId = 1;
 const closedTabs = [];
 let layout = { top: 80, right: 0, left: 0, bottom: 0 };
+let converter = null;
 let firstPaintTraced = false;
 let overlayH = 38;
 let htmlFullscreen = false;
@@ -1326,6 +1328,17 @@ function setupIpc() {
       case 'hw': return { lowEnd: LOW_END, mem: Math.round(os.totalmem() / 1024 ** 3), cores: os.cpus().length };
       case 'info': return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
         perfModeActive: perfMode, downloads: saveDir(), userData: app.getPath('userData'), encryption: require('electron').safeStorage.isEncryptionAvailable() };
+      // --- file converter (kernel://convert) ---
+      case 'convert-tools': return converter.tools();
+      case 'convert-ffmpeg': return media.installFfmpeg((got, total, phase) => { if (!e.sender.isDestroyed()) e.sender.send('kernel:event', { type: 'ffmpeg', got, total, phase }); }).then(() => true);
+      case 'convert-media': {
+        const id = String(a[0]);
+        return converter.convertMedia(id, a[1], a[2], a[3], (p) => { if (!e.sender.isDestroyed()) e.sender.send('kernel:event', { type: 'progress', id, p }); });
+      }
+      case 'convert-cancel': converter.cancel(String(a[0])); return;
+      case 'convert-save': return converter.save(a[0], a[1], a[2]);
+      case 'convert-show': if (typeof a[0] === 'string' && fs.existsSync(a[0])) shell.showItemInFolder(a[0]); return;
+      case 'convert-open-folder': shell.openPath(saveDir()); return;
       case 'pick-folder': { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: saveDir() }); return r.canceled ? '' : r.filePaths[0]; }
       case 'pick-file': { const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: a[0] || [] }); return r.canceled ? '' : r.filePaths[0]; }
       case 'search': return toUrl(a[0]);
@@ -1727,6 +1740,7 @@ function mainMenu() {
     { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', enabled: closedTabs.length > 0, click: reopenClosed },
     { type: 'separator' },
     { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openInternal('kernel://history/') },
+    { label: 'File converter', click: () => openInternal('kernel://convert/') },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => sendUi('toggle-panel', 'downloads') },
     { label: 'Bookmarks', click: () => openInternal('kernel://settings/#bookmarks') },
     { label: 'Passwords', click: () => openInternal('kernel://settings/#passwords') },
@@ -1848,6 +1862,7 @@ app.whenReady().then(() => {
   if (/^kern:\/\//.test(store.settings.homePage)) store.setSettings({ homePage: fixScheme(store.settings.homePage) });
   downloader = new Downloader(() => store.settings);
   media = new MediaSniffer(() => store.settings, downloader);
+  converter = new Converter(media, () => saveDir());
   adblock = new AdBlock(() => store.settings);
   downloader.beforeFetch = (url) => adblock.exempt(url); // Kernel's own downloads are never blocked
   adblock.onCount(sendTabsSoon);

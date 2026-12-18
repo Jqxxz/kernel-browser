@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; script-src 'self'">
+<title>File converter</title>
+<link rel="stylesheet" href="kernel://convert/common.css">
+<style>
+  main { max-width: 860px; margin: 0 auto; padding: 28px 32px 60px; }
+  .lead { margin-bottom: 18px; }
+  #drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 170px; padding: 24px;
+    border: 1.5px dashed var(--border); border-radius: 12px; background: var(--panel); text-align: center; transition: border-color .12s, background .12s; }
+  #drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+  #drop .big { font-size: 16px; font-weight: 600; }
+  .formats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 4px; }
+  .formats span { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 20px; padding: 1px 9px; }
+  #ffbar { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 14px; }
+  .bar { display: flex; align-items: center; gap: 10px; margin: 22px 0 8px; }
+  #list { display: flex; flex-direction: column; gap: 8px; }
+  .job { display: grid; grid-template-columns: 40px 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; }
+  .job .ic { width: 40px; height: 40px; border-radius: 8px; background: var(--hover) center/cover no-repeat; display: grid; place-items: center;
+    font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: .3px; }
+  .job .name { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .job .meta { font-size: 12.5px; color: var(--muted); }
+  .job .meta.ok { color: var(--ok); } .job .meta.err { color: var(--danger); }
+  .job .opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+  .job select { height: 28px; padding: 0 6px; font-size: 13px; }
+  .job label { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .job input[type=range] { width: 110px; accent-color: var(--accent); }
+  .job .opts label { margin-right: 10px; }
+  .job .opts label span { min-width: 22px; font-variant-numeric: tabular-nums; }
+  .job .acts { display: flex; gap: 6px; align-items: center; }
+  .prog { height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; margin-top: 7px; }
+  .prog i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .x { border: 0; background: none; color: var(--muted); width: 28px; height: 28px; border-radius: 6px; cursor: pointer; font-size: 16px; }
+  .x:hover { background: var(--hover); color: var(--danger); }
+</style></head>
+<body><main>
+  <h1>File converter</h1>
+  <p class="muted lead">Convert videos, music, pictures and PDFs. Everything happens on this computer – no file is uploaded anywhere.</p>
+
+  <div id="drop">
+    <div class="big">Drop files here</div>
+    <div class="muted small">or</div>
+    <button class="btn primary" id="pick">Choose files</button>
+    <input type="file" id="files" multiple hidden>
+    <div class="formats"><span>MP4 → MP3</span><span>Audio formats</span><span>PNG → JPG / WebP</span><span>Compress images</span><span>PDF → images</span><span>Video → MP4 / WebM / GIF</span></div>
+  </div>
+
+  <div id="ffbar" class="card" hidden>
+    <div class="grow"><b>Video and audio need FFmpeg</b><div class="muted small" id="ffnote">A free, open-source tool. Kernel downloads the official build once (about 90 MB).</div></div>
+    <button class="btn primary" id="ffinstall">Install FFmpeg</button>
+  </div>
+
+  <div class="bar" id="bar" hidden>
+    <b class="grow" id="count"></b>
+    <button class="btn sm" id="folder">Open output folder</button>
+    <button class="btn sm" id="clear">Clear list</button>
+    <button class="btn sm primary" id="all">Convert all</button>
+  </div>
+  <div id="list"></div>
+  <p class="muted small" id="where" style="margin-top:14px"></p>
+</main>
+<script src="kernel://convert/theme.js"></script>
+<script type="module" src="kernel://convert/convert.js"></script>
+</body></html>

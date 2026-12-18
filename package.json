@@ -1,7 +1,7 @@
 {
   "name": "kernel-browser",
   "productName": "Kernel",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "Kernel – a clean, fast Chromium-based browser",
   "main": "src/main/main.js",
   "scripts": {
@@ -16,7 +16,10 @@
       "package.json"
     ],
     "extraResources": [
-      { "from": "build/icon.ico", "to": "Kernel-logo-2.ico" }
+      {
+        "from": "build/icon.ico",
+        "to": "Kernel-logo-2.ico"
+      }
     ],
     "directories": {
       "output": "dist",
@@ -35,7 +38,8 @@
   "license": "MIT",
   "devDependencies": {
     "electron": "^45.7.0",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "pdfjs-dist": "^6.5.438"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",

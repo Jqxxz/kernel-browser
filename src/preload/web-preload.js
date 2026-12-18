@@ -1,12 +1,15 @@
 // Runs in every tab (isolated from the page). Two jobs:
 // 1) Internal kernel:// pages get their API.
 // 2) Normal pages: save/fill passwords and find media in the DOM.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 if (location.protocol === 'kernel:') {
   contextBridge.exposeInMainWorld('kern', {
     call: (action, ...args) => ipcRenderer.invoke('page', action, ...args),
     onSettings: (fn) => ipcRenderer.on('settings', (_e, s) => fn(s)),
+    onEvent: (fn) => ipcRenderer.on('kernel:event', (_e, d) => fn(d)),
+    // path of a file the user dropped / picked (the converter hands it to FFmpeg)
+    filePath: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   });
 } else if (/^https?:$/.test(location.protocol)) {
   // YouTube ad shield: page-world script at document start (before YouTube's own code), like Brave
