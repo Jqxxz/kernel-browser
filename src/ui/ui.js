@@ -659,6 +659,12 @@ api.on('fullscreen', (on) => { document.documentElement.dataset.fs = on ? 'html'
 api.on('window-fullscreen', (on) => { document.documentElement.dataset.fs = on ? '1' : ''; });
 api.on('toast', notice);
 api.on('media-changed', () => { if (panel === 'media') renderMedia(); });
+// connection quality as Chromium measures it -> Kernel's slow-connection (hotspot) mode
+{
+  const nc = navigator.connection;
+  const report = () => api.call('net-quality', { rtt: nc.rtt, downlink: nc.downlink, type: nc.effectiveType });
+  if (nc) { nc.addEventListener('change', report); setTimeout(report, 4000); setInterval(report, 60000); }
+}
 
 (async () => {
   applyIcons();

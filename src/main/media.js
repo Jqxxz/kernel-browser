@@ -249,6 +249,7 @@ class MediaSniffer {
     const name = audioOnly ? '%(title).150B.%(ext)s' : '%(title).150B (%(height)sp).%(ext)s';
     const args = ['--newline', '--no-playlist', '--no-mtime', '-P', saveDir, '-o', name,
       '--progress-template', 'download:KERN %(progress.downloaded_bytes)s %(progress.total_bytes|progress.total_bytes_estimate|0)s %(progress.speed|0)s',
+      '--retries', '20', '--fragment-retries', '50', '--retry-sleep', 'exp=1:20', // hotspot dropouts
       '--print', 'after_move:KERNFILE %(filepath)s', '--concurrent-fragments', String(Math.max(1, Math.min(16, this.getSettings().downloadConnections || 8)))];
     if (referrer) args.push('--referer', referrer);
     const hf = h ? `[height<=${h}]` : '';

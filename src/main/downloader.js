@@ -144,8 +144,15 @@ class Downloader extends EventEmitter {
     const i = { id, url: item.getURL(), filename: path.basename(savePath), savePath, total: item.getTotalBytes(), received: item.getReceivedBytes(),
       state: 'progressing', speed: 0, connections: 1, started: Date.now(), engine: 'chromium', _item: item, _last: { t: Date.now(), b: 0 } };
     this.items.set(id, i);
+    let resumeTries = 0, lastGood = Date.now();
     item.on('updated', (_e, state) => {
       if (i._switching) return;
+      if (state === 'progressing' && item.getReceivedBytes() > i.received) { lastGood = Date.now(); resumeTries = 0; }
+      // connection dropped (hotspot, Wi-Fi): continue where it stopped, for up to 3 minutes
+      if (state === 'interrupted' && item.canResume() && Date.now() - lastGood < 180000) {
+        const delay = Math.min(15000, 1000 * 2 ** resumeTries++);
+        setTimeout(() => { try { if (item.getState() === 'interrupted') item.resume(); } catch {} }, delay);
+      }
       i.received = item.getReceivedBytes();
       i.total = item.getTotalBytes();
       i.state = item.isPaused() ? 'paused' : state === 'interrupted' ? 'interrupted' : 'progressing';
@@ -403,7 +410,7 @@ class Downloader extends EventEmitter {
           if (room <= 0) break;
           const c = chunk.length > room ? chunk.subarray(0, room) : chunk;
           buf.push(Buffer.from(c.buffer, c.byteOffset, c.length)); bufLen += c.length;
-          p.pos += c.length; i.received += c.length; got += c.length; p._got += c.length; p._lastData = lastData;
+          p.pos += c.length; i.received += c.length; got += c.length; p._got += c.length; p._lastData = lastData; i._lastAnyData = lastData;
           if (bufLen >= BLOCK) await flush();
           if (p.pos > p.end) break;
         }
@@ -418,7 +425,8 @@ class Downloader extends EventEmitter {
         if (p._kick) return;  // another connection takes over the rest of this part
         if (slow) continue;   // replaced a stalled/slow connection: reconnect right away
         p._failed = (p._failed || 0) + 1; i._errs = (i._errs || 0) + 1; i._lastErr = String(e.message || e);
-        if (p._failed > 8) { i._fatal = e; return; }
+        // hotspot / Wi-Fi dropouts: keep trying as long as the connection came back within the last 3 minutes
+        if (p._failed > 8 && Date.now() - (i._lastAnyData || i.started) > 180000) { i._fatal = e; return; }
         await new Promise(r => setTimeout(r, Math.min(8000, 500 * 2 ** (p._failed - 1)))); // then continue from the last byte
       } finally {
         clearInterval(dog);

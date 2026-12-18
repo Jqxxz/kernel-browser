@@ -787,6 +787,42 @@ const fmtMB = (b) => (b / 1048576).toFixed(0) + ' MB';
 // ------------------------------------------------------------------
 // Session (network, blocker, permissions)
 // ------------------------------------------------------------------
+// ---------------- Slow connections (phone hotspot, weak Wi-Fi) ----------------
+// Chromium measures the connection all the time (latency, bandwidth). On a slow one Kernel saves data:
+// no link preloading, and pages are asked for their light version ("Save-Data", used by Google, YouTube, news sites).
+// Pre-warming connections stays on: with high latency it helps the most.
+let netQ = { rtt: 0, downlink: 0, type: '' }, slowActive = false, slowOffSince = 0;
+const hookSessions = new Set();
+function slowWanted() {
+  const m = S().slowNet || 'auto';
+  if (m === 'on') return true;
+  if (m === 'off') return false;
+  return netQ.rtt >= 250 || (netQ.downlink > 0 && netQ.downlink < 2) || /2g|3g/.test(netQ.type);
+}
+function updateSlow() {
+  const want = slowWanted();
+  if (want) slowOffSince = 0;
+  else if (slowActive && S().slowNet !== 'off') { // switch off only after a minute of good connection (no flapping)
+    if (!slowOffSince) slowOffSince = Date.now();
+    if (Date.now() - slowOffSince < 60000) return;
+  }
+  if (want === slowActive) return;
+  slowActive = want;
+  for (const ses of hookSessions) applyHeaderHook(ses);
+  if (want) dropSpare();
+  if (want && S().slowNet !== 'on') sendUi('toast', { text: 'Slow connection – Kernel saves data now (no preloading, lighter pages).', ms: 5000 });
+  sendTabs();
+}
+function applyHeaderHook(ses) {
+  const urls = slowActive ? ['http://*/*', 'https://*/*'] : ['https://accounts.google.com/*'];
+  ses.webRequest.onBeforeSendHeaders({ urls }, (d, cb) => {
+    const h = d.requestHeaders;
+    if (d.url.startsWith('https://accounts.google.com/')) h['User-Agent'] = LOGIN_UA;
+    if (slowActive) h['Save-Data'] = 'on';
+    cb({ requestHeaders: h });
+  });
+}
+
 function setupSession(ses) {
   if (!LOGIN_UA) LOGIN_UA = ses.getUserAgent(); // original user agent incl. Electron token
   const ua = ses.getUserAgent().replace(/ Electron\/\S+/, '').replace(/ kernel-browser\/\S+/, '').replace(/ Kernel\/\S+/, '');
@@ -798,11 +834,8 @@ function setupSession(ses) {
   app.userAgentFallback = ua;
   chromeUA = ua;
   // requests to Google sign-in: send the original Electron user agent
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
-    const h = d.requestHeaders;
-    h['User-Agent'] = LOGIN_UA;
-    cb({ requestHeaders: h });
-  });
+  hookSessions.add(ses);
+  applyHeaderHook(ses);
 
   ses.setSpellCheckerLanguages(['en-US', ...app.getPreferredSystemLanguages().filter(l => ses.availableSpellCheckerLanguages.includes(l) && l !== 'en-US').slice(0, 1)]);
   adblock.apply(ses);
@@ -1254,6 +1287,7 @@ function setupIpc() {
       }
       case 'tab-menu': tabMenu(a[0]); return;
       case 'main-menu': mainMenu(); return;
+      case 'net-quality': { const q = a[0] || {}; netQ = { rtt: Number(q.rtt) || 0, downlink: Number(q.downlink) || 0, type: String(q.type || '') }; updateSlow(); return; }
       case 'translate-menu': translateMenu(a[0]); return;
       case 'translate-toggle': translatePage(t); return;
       case 'translate-google': translateInGoogle(t); return;
@@ -1319,12 +1353,14 @@ function setupIpc() {
         store.setSettings(a[0]); broadcastSettings();
         if (keys.some(k => ['adblock', 'hideCookieBanners', 'adblockAllow'].includes(k))) { await adblock.reapply(); sendTabs(); }
         if (keys.includes('mediaSniffer')) updateSniffer();
+        if (keys.includes('slowNet')) { slowOffSince = Date.now() - 60001; updateSlow(); }
         return S();
       }
       case 'adblock-update': { adblock.engine = null; for (const f of ['ads', 'full']) { try { fs.unlinkSync(path.join(app.getPath('userData'), `adblock-${f}.bin`)); } catch {} } await adblock.reapply(); return true; }
       case 'reset': store.resetSettings(); broadcastSettings(); return S();
       case 'customize-toolbar': sendUi('customize', true); win.webContents.focus(); return;
       case 'restart': store.flush(); app.relaunch(); app.exit(0); return;
+      case 'net-status': return { slow: slowActive, ...netQ };
       case 'hw': return { lowEnd: LOW_END, mem: Math.round(os.totalmem() / 1024 ** 3), cores: os.cpus().length };
       case 'info': return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
         perfModeActive: perfMode, downloads: saveDir(), userData: app.getPath('userData'), encryption: require('electron').safeStorage.isEncryptionAvailable() };
@@ -1492,7 +1528,7 @@ function setupIpc() {
   ipcMain.handle('web:media-auto', () => !!S().mediaSniffer);
   // YouTube shield on/off (sync, asked once at the very start of a YouTube page)
   ipcMain.on('web:yt-shield', (e) => { e.returnValue = !!S().adblock && !!adblock?.engine && !adblock.allowed('youtube.com'); });
-  ipcMain.handle('web:page-config', (e) => ({ mediaAuto: !!S().mediaSniffer, instantLinks: turbo() && S().instantLinks !== false && !tabByWc(e.sender)?.private }));
+  ipcMain.handle('web:page-config', (e) => ({ mediaAuto: !!S().mediaSniffer, instantLinks: turbo() && !slowActive && S().instantLinks !== false && !tabByWc(e.sender)?.private }));
   ipcMain.on('web:media-duration', (e, url, seconds, height) => {
     if (typeof url === 'string' && tabByWc(e.sender)) media.setDuration(e.sender.id, url, Number(seconds) || 0, Number(height) || 0);
   });

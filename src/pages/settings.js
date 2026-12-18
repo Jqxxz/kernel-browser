@@ -58,6 +58,8 @@ function render() {
 }
 
 function bind() {
+  const net = () => kern.call('net-status').then(n => { if (n) $('#net-note').textContent = (n.rtt ? `Now: ~${n.rtt} ms latency, ${n.downlink} Mbit/s` : 'Now: measuring …') + (n.slow ? ' – active.' : '.'); }).catch(() => {});
+  net(); setInterval(net, 5000);
   kern.call('hw').then(h => { if (h) $('#hw-note').textContent = `This computer: ${h.mem} GB memory, ${h.cores} cores${h.lowEnd ? ' – Old PC is recommended.' : '.'}`; }).catch(() => {});
   $('#customize-toolbar').onclick = () => kern.call('customize-toolbar');
   for (const el of $$('[data-key]')) {

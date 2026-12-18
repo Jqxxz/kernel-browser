@@ -56,6 +56,7 @@ const DEFAULT_SETTINGS = {
   translateOffer: true,              // translate button for pages in other languages
   translateAlways: [],               // languages translated automatically
   translateNever: [],                // languages never offered
+  slowNet: 'auto',                   // slow connection (hotspot) mode: auto | on | off
   tabsPosition: 'top',               // top | left | right
   toolbarPosition: 'top',            // top | bottom
   density: 'normal',                 // normal | compact
