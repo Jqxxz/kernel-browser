@@ -254,6 +254,9 @@ $('#cust-btn').onclick = async (e) => {
   const p = $('#cust');
   p.hidden = !p.hidden; $('#drawer').hidden = true;
   if (p.hidden) return;
+  if (!whCats.length) whCats = await kern.call('wallhaven-cats').catch(() => []);
+  const dc = $('#daily-cat');
+  if (!dc.options.length) { for (const c of whCats) dc.add(new Option(c, c)); dc.value = S.newTabDailyCat || 'Popular'; }
   const box = $('#imports'); box.innerHTML = '';
   for (const src of await kern.call('shortcut-sources')) {
     const b = document.createElement('button');
@@ -292,6 +295,23 @@ function renderCust() {
   for (const el of document.querySelectorAll('#cust [data-need]')) el.classList.toggle('off', S[el.dataset.need] === false || (el.dataset.need === 'newTabGreeting' && !S.newTabGreeting));
 }
 $('#cust-bg').onclick = (e) => { e.stopPropagation(); openDrawer(); };
+// clock color: white, accent color or an own color
+$('#clock-color').onclick = (e) => { const b = e.target.closest('button'); if (b) kern.call('set', { newTabClockColor: b.dataset.v }); };
+$('#clock-custom').oninput = (e) => kern.call('set', { newTabClockColor: e.target.value });
+// note: saved while typing (debounced)
+let noteT = null;
+$('#note').oninput = () => { const v = $('#note').value.slice(0, 2000); clearTimeout(noteT); noteT = setTimeout(() => { noteT = null; kern.call('set', { newTabNote: v }); }, 400); };
+// a new gallery background once a day (category chosen in the popup)
+async function dailyBackground() {
+  const today = new Date().toDateString();
+  if (!S.newTabDailyWp || S.newTabWpDay === today) return;
+  await kern.call('set', { newTabWpDay: today }); // only one attempt per day, also if offline
+  try {
+    const r = await kern.call('wallhaven', S.newTabDailyCat || 'Popular', '', 1 + Math.floor(Math.random() * 5));
+    const it = r.items[Math.floor(Math.random() * r.items.length)];
+    if (it) await kern.call('set-wallpaper', { id: it.id, full: it.full });
+  } catch {}
+}
 $('#tiles-reset').onclick = () => { if (confirm('Remove all shortcuts?')) { tiles = []; save(); } };
 
 $('#f').addEventListener('submit', (e) => {
@@ -309,6 +329,15 @@ async function onSettings(s) {
   const b = document.body.dataset;
   b.pos = S.newTabPosition || 'top'; b.csize = S.newTabClockSize || 'm'; b.cweight = S.newTabClockWeight || 'thin'; b.tiles = S.newTabTileStyle || 'cards';
   $('#greet').hidden = !S.newTabGreeting;
+  b.cfont = S.newTabClockFont || 'default'; b.tsize = S.newTabTileSize || 'm';
+  if (S.newTabMinimal) b.minimal = ''; else delete b.minimal;
+  const cc = S.newTabClockColor || '';
+  document.body.style.setProperty('--clock', cc === 'accent' ? S.accent : /^#[0-9a-f]{6}$/i.test(cc) ? cc : '#fff');
+  $('#clock-color').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === cc));
+  if (/^#/.test(cc)) $('#clock-custom').value = cc;
+  $('#note').hidden = !S.newTabShowNote;
+  if (document.activeElement !== $('#note') && !noteT) $('#note').value = S.newTabNote || ''; // never over unsaved typing
+  if (first) dailyBackground();
   $('#date').hidden = S.newTabShowDate === false;
   $('#clock').hidden = S.newTabShowClock === false;
   if (!$('#clock').hidden) tick();

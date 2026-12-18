@@ -21,6 +21,7 @@
       <button class="btn sm primary" id="offer-yes">Import</button>
     </div>
     <div id="sites"></div>
+    <textarea id="note" class="glass" placeholder="Note …" spellcheck="false" hidden></textarea>
   </main>
 
   <footer>
@@ -50,6 +51,9 @@
       <div class="seg2" data-set="newTabClock24h"><button data-v="true">24 h</button><button data-v="false">12 h</button></div>
       <div class="seg2" data-set="newTabClockSize"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div>
       <div class="seg2" data-set="newTabClockWeight"><button data-v="thin">Thin</button><button data-v="bold">Bold</button></div>
+      <div class="seg2" data-set="newTabClockFont"><button data-v="default">Default</button><button data-v="serif">Serif</button><button data-v="mono">Mono</button><button data-v="rounded">Round</button></div>
+      <div class="row2"><div class="seg2 grow" id="clock-color"><button data-v="">White</button><button data-v="accent">Accent</button></div>
+        <input type="color" id="clock-custom" title="Own color"></div>
       <label class="chk"><input type="checkbox" data-set="newTabClockSeconds"> Seconds</label>
       <label class="chk"><input type="checkbox" data-set="newTabShowDate"> Date</label>
       <label class="chk"><input type="checkbox" data-set="newTabGreeting"> Greeting</label>
@@ -60,8 +64,13 @@
     <label class="chk"><input type="checkbox" data-set="newTabShowSearch"> Search box</label>
     <label class="chk"><input type="checkbox" data-set="newTabShowShortcuts"> Shortcuts</label>
     <div class="seg2" data-set="newTabTileStyle" data-need="newTabShowShortcuts"><button data-v="cards">Cards</button><button data-v="icons">Icons</button></div>
+    <div class="seg2" data-set="newTabTileSize" data-need="newTabShowShortcuts"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div>
+    <label class="chk"><input type="checkbox" data-set="newTabShowNote"> Note</label>
+    <label class="chk"><input type="checkbox" data-set="newTabMinimal"> Minimal (hide buttons and image credit)</label>
     <h3>Background</h3>
     <label class="range">Blur <input type="range" data-set="newTabBlur" min="0" max="24" step="2"></label>
+    <label class="chk"><input type="checkbox" data-set="newTabDailyWp"> New background every day</label>
+    <select data-set="newTabDailyCat" data-need="newTabDailyWp" id="daily-cat"></select>
     <button class="btn sm" id="cust-bg">Change background …</button>
     <hr>
     <div id="imports"></div>

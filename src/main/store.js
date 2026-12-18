@@ -29,6 +29,15 @@ const DEFAULT_SETTINGS = {
   newTabPosition: 'top',             // top | center
   newTabTileStyle: 'cards',          // cards | icons
   newTabBlur: 0,                     // background blur in px
+  newTabClockColor: '',              // '' white | 'accent' | '#rrggbb'
+  newTabClockFont: 'default',        // default | serif | mono | rounded
+  newTabTileSize: 'm',               // s | m | l
+  newTabMinimal: false,              // hide the image credit and the Background button
+  newTabDailyWp: false,              // a new gallery background every day
+  newTabDailyCat: 'Popular',
+  newTabWpDay: '',                   // day the daily background was last changed
+  newTabShowNote: false,             // small note on the new tab page
+  newTabNote: '',
   newTabBgStamp: 0,
   importOffered: false,
   // Performance
