@@ -19,7 +19,11 @@ const { AdBlock } = require('./adblock');
 
 const ROOT = path.join(__dirname, '..');
 // startup trace (KERN_TRACE=1): milliseconds since the process started
-const T = process.env.KERN_TRACE ? (l) => console.log(`[trace] ${Math.round(process.uptime() * 1000)} ms ${l}`) : () => {};
+const T = process.env.KERN_TRACE ? (l) => {
+  const line = `[trace] ${Math.round(process.uptime() * 1000)} ms ${l}`;
+  console.log(line);
+  if (process.env.KERN_TRACE_FILE) try { fs.appendFileSync(process.env.KERN_TRACE_FILE, line + '\n'); } catch {}
+} : () => {};
 T('main.js loaded');
 const PAGES = path.join(ROOT, 'pages');
 
@@ -78,6 +82,7 @@ let activeId = null;
 let nextId = 1;
 const closedTabs = [];
 let layout = { top: 80, right: 0, left: 0, bottom: 0 };
+let firstPaintTraced = false;
 let overlayH = 38;
 let htmlFullscreen = false;
 const pendingPw = new Map(); // tabId -> { origin, username, password, update }
@@ -271,6 +276,7 @@ function wireTab(tab) {
     if (!tab.private && tab.favicon && /^https?:/.test(tab.url) && /^https:/.test(tab.favicon)) store.setFavicon(tab.url, tab.favicon);
   });
   wc.on('did-finish-load', () => {
+    if (!firstPaintTraced) { firstPaintTraced = true; T('first tab loaded'); }
     if (!tab.private) store.addHistory(wc.getURL(), wc.getTitle());
     // media panel open while a new page loads: list its videos right away
     if (mediaPanelOpen && activeTab() === tab) { wc.send('kernel:scan-media'); setTimeout(() => { if (!wc.isDestroyed()) wc.send('kernel:scan-media'); }, 2500); }
@@ -1786,7 +1792,9 @@ function createWindow() {
   if (state?.maximized) win.maximize();
   win.loadFile(path.join(ROOT, 'ui', 'index.html'));
   win.webContents.on('before-input-event', (e, input) => { if (handleShortcut(input)) e.preventDefault(); });
-  win.once('ready-to-show', () => { T('window shown'); win.show(); });
+  const showNow = () => { if (win && !win.isVisible()) { T('window shown'); win.show(); } };
+  win.once('ready-to-show', showNow);
+  setTimeout(showNow, 700); // slow PC: show the window right away instead of waiting until the UI is ready
   win.on('resize', () => { doLayout(); placePopup(); });
   win.on('blur', () => { if (pop.mode) setTimeout(() => { if (win && !win.isFocused()) hidePopup(); }, 100); });
   win.on('maximize', doLayout); win.on('unmaximize', doLayout);
@@ -1818,7 +1826,7 @@ function createWindow() {
 }
 
 app.on('second-instance', (_e, argv) => {
-  if (!win) return;
+  if (!win) { if (store) createWindow(); return; }
   if (win.isMinimized()) win.restore();
   win.focus();
   const url = urlFromArgv(argv);
@@ -1859,7 +1867,7 @@ app.whenReady().then(() => {
   if (!turbo()) predictor.disabled = true;
   // extension APIs are only started when extensions are installed: they add scripts to every page and frame
   if (extensions.list().length) ensureCrx();
-  extensions.loadAll().catch(() => {});
+  setTimeout(() => extensions.loadAll().catch(() => {}), 400); // after the window is on screen
   setupIpc();
   Menu.setApplicationMenu(null);
   T('ipc + extensions');
@@ -1912,5 +1920,10 @@ if (process.env.KERN_SELFTEST && !app.isPackaged) {
   app.whenReady().then(() => setTimeout(() => require(process.env.KERN_SELFTEST)({ app, get win() { return win; }, get popupView() { return popupView; }, get pop() { return pop; }, predictorOff: (off) => { if (predictor) predictor.disabled = !!off; }, get predictor() { return predictor; }, tabs, createTab, activateTab, closeTab, sleepTab, store, downloader, media, session }), 1500));
 }
 
-app.on('before-quit', () => { saveState(); store?.flush(); predictor?.flushAll(); });
+app.on('before-quit', () => {
+  T('before-quit'); saveState(); store?.flush(); predictor?.flushAll();
+  // safety net: everything is saved - nothing may keep Kernel alive in the background,
+  // otherwise the next start would silently do nothing (only one Kernel can run)
+  setTimeout(() => process.exit(0), 4000).unref();
+});
 app.on('window-all-closed', () => app.quit());

@@ -63,7 +63,11 @@ const DEFAULT_SETTINGS = {
   showBookmarksBar: true,
 };
 
+const ST = process.env.KERN_TRACE ? (l) => { const line = `[trace] ${Math.round(process.uptime() * 1000)} ms   store: ${l}`; console.log(line); if (process.env.KERN_TRACE_FILE) try { require('fs').appendFileSync(process.env.KERN_TRACE_FILE, line + '\n'); } catch {} } : () => {};
 class Store {
+  // passwords are decrypted on first use (a login page), not while Kernel starts
+  get _passwords() { if (this.__pw === undefined) this.__pw = this._loadPasswords(); return this.__pw; }
+  set _passwords(v) { this.__pw = v; }
   constructor() {
     this.dir = app.getPath('userData');
     this._timers = {};
@@ -71,6 +75,7 @@ class Store {
     this.settings = { ...DEFAULT_SETTINGS, ...saved };
     // new download engine (0.9): 12 connections measured clearly faster than the old default of 8
     if (!saved.dlEngine2) { if (saved.downloadConnections === 8 || saved.downloadConnections === undefined) this.settings.downloadConnections = 12; this.settings.dlEngine2 = true; }
+    ST('settings read');
     this.bookmarks = this._read('bookmarks.json', []);
     this.history = this._read('history.json', []);
     this.neverSave = this._read('never-save.json', []);
@@ -84,7 +89,7 @@ class Store {
       this._write('settings.json', this.settings);
     }
     this.settings.toolbar = { ...DEFAULT_SETTINGS.toolbar, ...(this.settings.toolbar || {}) };
-    this._passwords = this._loadPasswords();
+    ST('json files read');
   }
 
   _file(name) { return path.join(this.dir, name); }
