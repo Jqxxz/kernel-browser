@@ -282,18 +282,113 @@ for (const el of document.querySelectorAll('#cust [data-set]')) {
   const k = el.dataset.set;
   if (el.classList.contains('seg2')) el.onclick = (e) => { const b = e.target.closest('button'); if (b) kern.call('set', { [k]: b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v }); };
   else if (el.type === 'checkbox') el.onchange = () => kern.call('set', { [k]: el.checked });
-  else if (el.type === 'range') el.oninput = () => kern.call('set', { [k]: Number(el.value) });
+  else if (el.type === 'range') el.oninput = () => { const v = Number(el.value); if (el.nextElementSibling?.classList.contains('val')) el.nextElementSibling.textContent = rangeText(k, v); kern.call('set', { [k]: v }); };
+  else if (el.type === 'color') el.oninput = () => kern.call('set', { [k]: el.value });
   else el.onchange = () => kern.call('set', { [k]: el.value.trim() });
 }
 function renderCust() {
   for (const el of document.querySelectorAll('#cust [data-set]')) {
     const k = el.dataset.set, v = S[k];
-    if (el.classList.contains('seg2')) el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v ?? (k === 'newTabClock24h' ? true : ''))));
-    else if (el.type === 'checkbox') el.checked = k === 'newTabShowSearch' || k === 'newTabClockSeconds' || k === 'newTabGreeting' ? !!v : v !== false;
+    if (el.classList.contains('seg2')) el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v)));
+    else if (el.type === 'checkbox') el.checked = !!v;
     else if (document.activeElement !== el) el.value = v ?? '';
+    const val = el.nextElementSibling; if (el.type === 'range' && val?.classList.contains('val')) val.textContent = rangeText(k, v);
   }
-  for (const el of document.querySelectorAll('#cust [data-need]')) el.classList.toggle('off', S[el.dataset.need] === false || (el.dataset.need === 'newTabGreeting' && !S.newTabGreeting));
+  for (const el of document.querySelectorAll('#cust [data-need]')) el.classList.toggle('off', !S[el.dataset.need]);
+  for (const el of document.querySelectorAll('#cust [data-need-pos]')) el.classList.toggle('off', (S.newTabPosition || 'top') !== el.dataset.needPos);
+  for (const b of document.querySelectorAll('.fontbtn')) { const f = S[b.dataset.font] || ''; b.textContent = fontLabel(f); b.style.fontFamily = fontCss(f) || ''; }
+  renderOrder();
 }
+const rangeText = (k, v) => k === 'newTabColumns' ? (v ? v : 'Auto') : /Opacity|Dim/.test(k) ? v + '%' : k === 'newTabTopSpace' ? v + '%' : v + (/Size|Width|Gap|Radius|Blur|Spacing/.test(k) ? 'px' : '');
+const PRESETS = { default: 'Default', serif: 'Serif', mono: 'Mono', rounded: 'Round' };
+const fontLabel = (f) => !f ? 'Default' : PRESETS[f] || f;
+const cleanFont = (f) => String(f).replace(/["\\;{}<>]/g, '');
+const fontCss = (f) => !f || PRESETS[f] ? '' : `"${cleanFont(f)}"`;
+
+// everything that is just a CSS value
+function applyDesign() {
+  const b = document.body, st = b.style, d = b.dataset;
+  const px = (k, v) => st.setProperty(k, v + 'px');
+  const cf = S.newTabClockFont || 'default';
+  if (PRESETS[cf]) { d.cfont = cf; st.removeProperty('--clock-font'); } else { d.cfont = 'custom'; st.setProperty('--clock-font', `${fontCss(cf)}, "Segoe UI", sans-serif`); }
+  if (S.newTabTextFont) { d.tfont = ''; st.setProperty('--nt-font', `${fontCss(S.newTabTextFont)}, "Segoe UI", sans-serif`); } else delete d.tfont;
+  if (/^#[0-9a-f]{6}$/i.test(S.newTabTextColor || '')) { d.ttext = ''; st.setProperty('--nt-text', S.newTabTextColor); } else { delete d.ttext; st.removeProperty('--nt-text'); }
+  px('--clock-sp', S.newTabClockSpacing ?? 0); px('--date-size', S.newTabDateSize || 15); px('--greet-size', S.newTabGreetSize || 17);
+  if (S.newTabShadow === false) d.noshadow = ''; else delete d.noshadow;
+  st.setProperty('--top-space', (S.newTabTopSpace ?? 16) + 'vh');
+  px('--search-w', S.newTabSearchWidth || 560); st.setProperty('--search-a', (S.newTabSearchOpacity ?? 78) / 100);
+  const cols = Number(S.newTabColumns) || 0;
+  if (cols) { d.cols = ''; st.setProperty('--cols', `repeat(${cols}, var(--tile-w))`); } else { delete d.cols; st.removeProperty('--cols'); }
+  px('--gap', S.newTabGap ?? 8); px('--radius', S.newTabRadius ?? 10);
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(S.newTabTileColor || '');
+  st.setProperty('--tile-rgb', m ? m.slice(1).map(h => parseInt(h, 16)).join(',') : '16,16,20'); st.setProperty('--tile-a', (S.newTabTileOpacity ?? 72) / 100);
+  if (S.newTabTileLabels === false) d.nolabels = ''; else delete d.nolabels;
+  // order of the blocks on the page
+  const order = Array.isArray(S.newTabOrder) ? S.newTabOrder : ORDER_DEFAULT;
+  ORDER_DEFAULT.forEach(k => { const el = $(ORDER_EL[k]); if (el) el.style.order = Math.max(0, order.indexOf(k)) * 2; });
+  $('#offer').style.order = Math.max(0, order.indexOf('sites')) * 2 - 1;
+}
+const ORDER_DEFAULT = ['clock', 'search', 'sites', 'note'];
+const ORDER_EL = { clock: '#clock', search: '#f', sites: '#sites', note: '#note' };
+const ORDER_NAME = { clock: 'Clock', search: 'Search box', sites: 'Shortcuts', note: 'Note' };
+function renderOrder() {
+  const order = Array.isArray(S.newTabOrder) && S.newTabOrder.length === 4 ? S.newTabOrder : ORDER_DEFAULT;
+  const box = $('#order'); box.innerHTML = '';
+  order.forEach((k, i) => {
+    const row = document.createElement('div');
+    row.innerHTML = `<span>${ORDER_NAME[k]}</span><button title="Move up" ${i ? '' : 'disabled'}>↑</button><button title="Move down" ${i < 3 ? '' : 'disabled'}>↓</button>`;
+    const move = (dir) => { const o = [...order]; [o[i], o[i + dir]] = [o[i + dir], o[i]]; kern.call('set', { newTabOrder: o }); };
+    row.children[1].onclick = () => move(-1); row.children[2].onclick = () => move(1);
+    box.appendChild(row);
+  });
+}
+
+// font picker: every font installed on this computer (plus the built-in styles for the clock)
+let fontFor = null, fonts = null;
+async function loadFonts() {
+  if (fonts) return fonts;
+  let names = [];
+  try { names = [...new Set((await window.queryLocalFonts()).map(f => f.family))]; } catch {}
+  if (names.length < 20) names = COMMON_FONTS.filter(f => document.fonts.check(`16px "${f}"`)); // no access to the font list: the usual Windows fonts
+  fonts = names.sort((a, b) => a.localeCompare(b));
+  return fonts;
+}
+const COMMON_FONTS = ['Arial', 'Arial Black', 'Bahnschrift', 'Calibri', 'Cambria', 'Candara', 'Cascadia Code', 'Cascadia Mono', 'Comic Sans MS', 'Consolas', 'Constantia',
+  'Corbel', 'Courier New', 'Ebrima', 'Franklin Gothic Medium', 'Gabriola', 'Gadugi', 'Georgia', 'Impact', 'Ink Free', 'Javanese Text', 'Leelawadee UI', 'Lucida Console',
+  'Lucida Sans Unicode', 'Malgun Gothic', 'Microsoft Himalaya', 'Microsoft JhengHei', 'Microsoft New Tai Lue', 'Microsoft PhagsPa', 'Microsoft Sans Serif',
+  'Microsoft Tai Le', 'Microsoft YaHei', 'Microsoft Yi Baiti', 'MingLiU-ExtB', 'Mongolian Baiti', 'MS Gothic', 'MV Boli', 'Myanmar Text', 'Nirmala UI', 'Palatino Linotype',
+  'Segoe Fluent Icons', 'Segoe Print', 'Segoe Script', 'Segoe UI', 'Segoe UI Black', 'Segoe UI Emoji', 'Segoe UI Historic', 'Segoe UI Light', 'Segoe UI Semibold',
+  'Segoe UI Semilight', 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'SimSun', 'Sitka Text', 'Sylfaen', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana', 'Yu Gothic'];
+async function openFontPicker(key) {
+  fontFor = key;
+  $('#font-for').textContent = key === 'newTabClockFont' ? 'Clock font' : 'Text font';
+  $('#cust').scrollTop = 0; $('#fontpick').hidden = false; $('#font-q').value = ''; $('#font-q').focus();
+  await loadFonts(); renderFonts();
+}
+function renderFonts() {
+  const q = $('#font-q').value.trim().toLowerCase(), cur = S[fontFor] || '';
+  const list = $('#font-list'); list.innerHTML = '';
+  const add = (value, label, css) => { const b = document.createElement('button'); b.textContent = label; if (css) b.style.fontFamily = css; b.classList.toggle('on', value === cur || (!value && !cur));
+    b.onclick = () => { kern.call('set', { [fontFor]: value }); $('#fontpick').hidden = true; }; list.appendChild(b); };
+  if (!q) {
+    if (fontFor === 'newTabClockFont') for (const [v, l] of Object.entries(PRESETS)) add(v, l, '');
+    else add('', 'Default', '');
+    const sec = document.createElement('div'); sec.className = 'sec'; sec.textContent = `${fonts.length} fonts on this computer`; list.appendChild(sec);
+  }
+  for (const f of fonts) if (!q || f.toLowerCase().includes(q)) add(f, f, `"${cleanFont(f)}"`);
+}
+$('#font-q').oninput = renderFonts;
+$('#font-close').onclick = () => { $('#fontpick').hidden = true; };
+for (const b of document.querySelectorAll('.fontbtn')) b.onclick = () => openFontPicker(b.dataset.font);
+$('#text-color-reset').onclick = () => kern.call('set', { newTabTextColor: '' });
+
+// back to the original look (keeps name, note, shortcuts and background image)
+const DESIGN_DEFAULTS = { newTabShowClock: true, newTabClock24h: true, newTabClockSeconds: false, newTabShowDate: true, newTabClockSize: 'm', newTabClockWeight: 'thin',
+  newTabClockFont: 'default', newTabClockColor: '', newTabClockSpacing: 0, newTabGreeting: false, newTabShadow: true, newTabTextFont: '', newTabTextColor: '',
+  newTabDateSize: 15, newTabGreetSize: 17, newTabPosition: 'top', newTabTopSpace: 16, newTabShowSearch: false, newTabSearchWidth: 560, newTabSearchOpacity: 78,
+  newTabShowShortcuts: true, newTabTileStyle: 'cards', newTabTileSize: 'm', newTabColumns: 0, newTabGap: 8, newTabRadius: 10, newTabTileOpacity: 72,
+  newTabTileColor: '#101014', newTabTileLabels: true, newTabOrder: ORDER_DEFAULT, newTabShowNote: false, newTabMinimal: false, newTabBlur: 0, newTabDim: 25 };
+$('#design-reset').onclick = () => { if (confirm('Reset the look of the new tab page?')) kern.call('set', DESIGN_DEFAULTS); };
 $('#cust-bg').onclick = (e) => { e.stopPropagation(); openDrawer(); };
 // clock color: white, accent color or an own color
 $('#clock-color').onclick = (e) => { const b = e.target.closest('button'); if (b) kern.call('set', { newTabClockColor: b.dataset.v }); };
@@ -326,10 +421,11 @@ async function onSettings(s) {
   const first = !started; started = true;
   S = s;
   renderCust();
+  applyDesign();
   const b = document.body.dataset;
   b.pos = S.newTabPosition || 'top'; b.csize = S.newTabClockSize || 'm'; b.cweight = S.newTabClockWeight || 'thin'; b.tiles = S.newTabTileStyle || 'cards';
   $('#greet').hidden = !S.newTabGreeting;
-  b.cfont = S.newTabClockFont || 'default'; b.tsize = S.newTabTileSize || 'm';
+  b.tsize = S.newTabTileSize || 'm';
   if (S.newTabMinimal) b.minimal = ''; else delete b.minimal;
   const cc = S.newTabClockColor || '';
   document.body.style.setProperty('--clock', cc === 'accent' ? S.accent : /^#[0-9a-f]{6}$/i.test(cc) ? cc : '#fff');

@@ -36,6 +36,22 @@ const DEFAULT_SETTINGS = {
   newTabDailyWp: false,              // a new gallery background every day
   newTabDailyCat: 'Popular',
   newTabWpDay: '',                   // day the daily background was last changed
+  newTabClockSpacing: 0,             // letter spacing of the clock in px
+  newTabShadow: true,                // soft shadow behind clock and text
+  newTabTextFont: '',                // font for everything else ('' = default)
+  newTabTextColor: '',
+  newTabDateSize: 15,
+  newTabGreetSize: 17,
+  newTabTopSpace: 16,                // space above the content in % of the height (layout "top")
+  newTabSearchWidth: 560,
+  newTabSearchOpacity: 78,
+  newTabColumns: 0,                  // shortcuts per row (0 = automatic)
+  newTabGap: 8,
+  newTabRadius: 10,
+  newTabTileOpacity: 72,
+  newTabTileColor: '#101014',
+  newTabTileLabels: true,
+  newTabOrder: ['clock', 'search', 'sites', 'note'],
   newTabShowNote: false,             // small note on the new tab page
   newTabNote: '',
   newTabBgStamp: 0,

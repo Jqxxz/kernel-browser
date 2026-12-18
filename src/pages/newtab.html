@@ -45,33 +45,67 @@
 
   <!-- customize -->
   <div id="cust" class="pop card" hidden>
-    <h3>Clock</h3>
-    <label class="chk"><input type="checkbox" data-set="newTabShowClock"> Show clock</label>
-    <div class="opts" data-need="newTabShowClock">
-      <div class="seg2" data-set="newTabClock24h"><button data-v="true">24 h</button><button data-v="false">12 h</button></div>
-      <div class="seg2" data-set="newTabClockSize"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div>
-      <div class="seg2" data-set="newTabClockWeight"><button data-v="thin">Thin</button><button data-v="bold">Bold</button></div>
-      <div class="seg2" data-set="newTabClockFont"><button data-v="default">Default</button><button data-v="serif">Serif</button><button data-v="mono">Mono</button><button data-v="rounded">Round</button></div>
-      <div class="row2"><div class="seg2 grow" id="clock-color"><button data-v="">White</button><button data-v="accent">Accent</button></div>
-        <input type="color" id="clock-custom" title="Own color"></div>
-      <label class="chk"><input type="checkbox" data-set="newTabClockSeconds"> Seconds</label>
-      <label class="chk"><input type="checkbox" data-set="newTabShowDate"> Date</label>
-      <label class="chk"><input type="checkbox" data-set="newTabGreeting"> Greeting</label>
-      <input type="text" data-set="newTabName" data-need="newTabGreeting" placeholder="Your name (optional)" maxlength="30">
+    <details open><summary>Clock</summary>
+      <label class="chk"><input type="checkbox" data-set="newTabShowClock"> Show clock</label>
+      <div class="opts" data-need="newTabShowClock">
+        <div class="seg2" data-set="newTabClock24h"><button data-v="true">24 h</button><button data-v="false">12 h</button></div>
+        <div class="seg2" data-set="newTabClockSize"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div>
+        <div class="seg2" data-set="newTabClockWeight"><button data-v="thin">Thin</button><button data-v="bold">Bold</button></div>
+        <div class="fontrow">Font <button class="fontbtn" data-font="newTabClockFont"></button></div>
+        <div class="row2"><div class="seg2 grow" id="clock-color"><button data-v="">White</button><button data-v="accent">Accent</button></div>
+          <input type="color" id="clock-custom" title="Own color"></div>
+        <label class="range">Spacing <input type="range" data-set="newTabClockSpacing" min="-8" max="20" step="1"><span class="val"></span></label>
+        <label class="chk"><input type="checkbox" data-set="newTabClockSeconds"> Seconds</label>
+        <label class="chk"><input type="checkbox" data-set="newTabShowDate"> Date</label>
+        <label class="range" data-need="newTabShowDate">Date size <input type="range" data-set="newTabDateSize" min="10" max="32" step="1"><span class="val"></span></label>
+        <label class="chk"><input type="checkbox" data-set="newTabGreeting"> Greeting</label>
+        <input type="text" data-set="newTabName" data-need="newTabGreeting" placeholder="Your name (optional)" maxlength="30">
+        <label class="range" data-need="newTabGreeting">Greeting size <input type="range" data-set="newTabGreetSize" min="11" max="40" step="1"><span class="val"></span></label>
+        <label class="chk"><input type="checkbox" data-set="newTabShadow"> Shadow behind text</label>
+      </div>
+    </details>
+    <details><summary>Text &amp; fonts</summary>
+      <div class="fontrow">Text font <button class="fontbtn" data-font="newTabTextFont"></button></div>
+      <div class="row2">Text color <span class="grow"></span><button class="btn sm" id="text-color-reset">White</button><input type="color" data-set="newTabTextColor" id="text-color"></div>
+    </details>
+    <details><summary>Search box</summary>
+      <label class="chk"><input type="checkbox" data-set="newTabShowSearch"> Show search box</label>
+      <label class="range" data-need="newTabShowSearch">Width <input type="range" data-set="newTabSearchWidth" min="280" max="1000" step="20"><span class="val"></span></label>
+      <label class="range" data-need="newTabShowSearch">Opacity <input type="range" data-set="newTabSearchOpacity" min="0" max="100" step="5"><span class="val"></span></label>
+    </details>
+    <details><summary>Shortcuts</summary>
+      <label class="chk"><input type="checkbox" data-set="newTabShowShortcuts"> Show shortcuts</label>
+      <div class="opts" data-need="newTabShowShortcuts">
+        <div class="seg2" data-set="newTabTileStyle"><button data-v="cards">Cards</button><button data-v="icons">Icons</button></div>
+        <div class="seg2" data-set="newTabTileSize"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div>
+        <label class="chk"><input type="checkbox" data-set="newTabTileLabels"> Names</label>
+        <label class="range">Per row <input type="range" data-set="newTabColumns" min="0" max="12" step="1"><span class="val"></span></label>
+        <label class="range">Spacing <input type="range" data-set="newTabGap" min="0" max="40" step="2"><span class="val"></span></label>
+        <label class="range">Corners <input type="range" data-set="newTabRadius" min="0" max="28" step="1"><span class="val"></span></label>
+        <label class="range">Opacity <input type="range" data-set="newTabTileOpacity" min="0" max="100" step="5"><span class="val"></span></label>
+        <div class="row2">Tile color <span class="grow"></span><input type="color" data-set="newTabTileColor"></div>
+      </div>
+    </details>
+    <details><summary>Layout</summary>
+      <div class="seg2" data-set="newTabPosition"><button data-v="top">Top</button><button data-v="center">Centered</button></div>
+      <label class="range" data-need-pos="top">Space above <input type="range" data-set="newTabTopSpace" min="0" max="40" step="1"><span class="val"></span></label>
+      <div class="order" id="order"></div>
+      <label class="chk"><input type="checkbox" data-set="newTabShowNote"> Note</label>
+      <label class="chk"><input type="checkbox" data-set="newTabMinimal"> Minimal (hide buttons and image credit)</label>
+    </details>
+    <details><summary>Background</summary>
+      <label class="range">Darken <input type="range" data-set="newTabDim" min="0" max="80" step="5"><span class="val"></span></label>
+      <label class="range">Blur <input type="range" data-set="newTabBlur" min="0" max="24" step="2"><span class="val"></span></label>
+      <label class="chk"><input type="checkbox" data-set="newTabDailyWp"> New background every day</label>
+      <select data-set="newTabDailyCat" data-need="newTabDailyWp" id="daily-cat"></select>
+      <button class="btn sm" id="cust-bg">Change background …</button>
+    </details>
+    <div id="fontpick" hidden>
+      <div class="row2"><b id="font-for">Font</b><span class="grow"></span><button class="x" id="font-close" title="Close">✕</button></div>
+      <input type="search" id="font-q" placeholder="Search fonts …">
+      <div id="font-list"></div>
     </div>
-    <h3>Layout</h3>
-    <div class="seg2" data-set="newTabPosition"><button data-v="top">Top</button><button data-v="center">Centered</button></div>
-    <label class="chk"><input type="checkbox" data-set="newTabShowSearch"> Search box</label>
-    <label class="chk"><input type="checkbox" data-set="newTabShowShortcuts"> Shortcuts</label>
-    <div class="seg2" data-set="newTabTileStyle" data-need="newTabShowShortcuts"><button data-v="cards">Cards</button><button data-v="icons">Icons</button></div>
-    <div class="seg2" data-set="newTabTileSize" data-need="newTabShowShortcuts"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div>
-    <label class="chk"><input type="checkbox" data-set="newTabShowNote"> Note</label>
-    <label class="chk"><input type="checkbox" data-set="newTabMinimal"> Minimal (hide buttons and image credit)</label>
-    <h3>Background</h3>
-    <label class="range">Blur <input type="range" data-set="newTabBlur" min="0" max="24" step="2"></label>
-    <label class="chk"><input type="checkbox" data-set="newTabDailyWp"> New background every day</label>
-    <select data-set="newTabDailyCat" data-need="newTabDailyWp" id="daily-cat"></select>
-    <button class="btn sm" id="cust-bg">Change background …</button>
+    <button class="btn sm" id="design-reset">Reset design</button>
     <hr>
     <div id="imports"></div>
     <button class="btn sm" id="tiles-reset">Remove all shortcuts</button>
