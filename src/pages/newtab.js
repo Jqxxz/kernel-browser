@@ -9,13 +9,22 @@ let cat = 'Popular';
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 // ---------------- Clock ----------------
-const fmtTime = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+let fmtTime = null;
 const fmtDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 function tick() {
   const d = new Date();
+  const h24 = S.newTabClock24h !== false, sec = !!S.newTabClockSeconds;
+  if (!fmtTime || fmtTime.h24 !== h24 || fmtTime.sec !== sec) {
+    fmtTime = new Intl.DateTimeFormat('en-US', { hour: h24 ? '2-digit' : 'numeric', minute: '2-digit', ...(sec ? { second: '2-digit' } : {}), hourCycle: h24 ? 'h23' : 'h12' });
+    fmtTime.h24 = h24; fmtTime.sec = sec;
+  }
   $('#time').textContent = fmtTime.format(d);
   $('#date').textContent = fmtDate.format(d);
-  clearTimeout(tick.t); tick.t = setTimeout(tick, 60000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 20);
+  const h = d.getHours(), name = (S.newTabName || '').trim();
+  $('#greet').textContent = (h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' + name : '');
+  // next update exactly at the next second / minute (no timer running more often than needed)
+  const ms = sec ? 1000 - d.getMilliseconds() + 10 : 60000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 20;
+  clearTimeout(tick.t); tick.t = setTimeout(tick, ms);
 }
 
 // ---------------- Background ----------------
@@ -26,6 +35,9 @@ function applyBg() {
   bg.style.backgroundImage = image ? `url("kernel://newtab/bg?${S.newTabBgStamp || ''}")` : 'none';
   bg.style.backgroundColor = image ? '#000' : v;
   $('#dim').style.opacity = image ? (S.newTabDim ?? 25) / 100 : 0;
+  // blur: scaled up a bit so the blurred edges stay outside the window
+  const blur = image ? Number(S.newTabBlur) || 0 : 0;
+  bg.style.filter = blur ? `blur(${blur}px)` : ''; bg.style.inset = blur ? `-${blur * 2}px` : '';
   $('#credit').textContent = image && S.newTabWallpaper ? 'Image: wallhaven.cc/w/' + S.newTabWallpaper : '';
   $('#dim-range').value = S.newTabDim ?? 25; $('#dim-val').textContent = (S.newTabDim ?? 25) + ' %';
   markSelected();
@@ -262,9 +274,24 @@ document.addEventListener('mousedown', (e) => {
   if (!e.target.closest('#drawer, #wp-btn')) $('#drawer').hidden = true;
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDialog(); $('#cust').hidden = true; $('#menu').hidden = true; $('#drawer').hidden = true; } });
-$('#opt-clock').onchange = (e) => kern.call('set', { newTabShowClock: e.target.checked });
-$('#opt-sites').onchange = (e) => kern.call('set', { newTabShowShortcuts: e.target.checked });
-$('#opt-search').onchange = (e) => kern.call('set', { newTabShowSearch: e.target.checked });
+// every option in the customize popup: data-set="<setting>" (checkbox, buttons, text, slider)
+for (const el of document.querySelectorAll('#cust [data-set]')) {
+  const k = el.dataset.set;
+  if (el.classList.contains('seg2')) el.onclick = (e) => { const b = e.target.closest('button'); if (b) kern.call('set', { [k]: b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v }); };
+  else if (el.type === 'checkbox') el.onchange = () => kern.call('set', { [k]: el.checked });
+  else if (el.type === 'range') el.oninput = () => kern.call('set', { [k]: Number(el.value) });
+  else el.onchange = () => kern.call('set', { [k]: el.value.trim() });
+}
+function renderCust() {
+  for (const el of document.querySelectorAll('#cust [data-set]')) {
+    const k = el.dataset.set, v = S[k];
+    if (el.classList.contains('seg2')) el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v ?? (k === 'newTabClock24h' ? true : ''))));
+    else if (el.type === 'checkbox') el.checked = k === 'newTabShowSearch' || k === 'newTabClockSeconds' || k === 'newTabGreeting' ? !!v : v !== false;
+    else if (document.activeElement !== el) el.value = v ?? '';
+  }
+  for (const el of document.querySelectorAll('#cust [data-need]')) el.classList.toggle('off', S[el.dataset.need] === false || (el.dataset.need === 'newTabGreeting' && !S.newTabGreeting));
+}
+$('#cust-bg').onclick = (e) => { e.stopPropagation(); openDrawer(); };
 $('#tiles-reset').onclick = () => { if (confirm('Remove all shortcuts?')) { tiles = []; save(); } };
 
 $('#f').addEventListener('submit', (e) => {
@@ -278,9 +305,11 @@ let started = false;
 async function onSettings(s) {
   const first = !started; started = true;
   S = s;
-  $('#opt-clock').checked = S.newTabShowClock !== false;
-  $('#opt-sites').checked = S.newTabShowShortcuts !== false;
-  $('#opt-search').checked = !!S.newTabShowSearch;
+  renderCust();
+  const b = document.body.dataset;
+  b.pos = S.newTabPosition || 'top'; b.csize = S.newTabClockSize || 'm'; b.cweight = S.newTabClockWeight || 'thin'; b.tiles = S.newTabTileStyle || 'cards';
+  $('#greet').hidden = !S.newTabGreeting;
+  $('#date').hidden = S.newTabShowDate === false;
   $('#clock').hidden = S.newTabShowClock === false;
   if (!$('#clock').hidden) tick();
   $('#f').hidden = !S.newTabShowSearch;

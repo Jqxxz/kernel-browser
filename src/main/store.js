@@ -19,6 +19,16 @@ const DEFAULT_SETTINGS = {
   newTabDim: 25,                     // darken image in %
   newTabShowSearch: false,
   newTabShowClock: true,
+  newTabClock24h: true,              // false = 12 h with AM/PM
+  newTabClockSeconds: false,
+  newTabShowDate: true,
+  newTabClockSize: 'm',              // s | m | l
+  newTabClockWeight: 'thin',         // thin | bold
+  newTabGreeting: false,             // "Good morning" above the clock
+  newTabName: '',
+  newTabPosition: 'top',             // top | center
+  newTabTileStyle: 'cards',          // cards | icons
+  newTabBlur: 0,                     // background blur in px
   newTabBgStamp: 0,
   importOffered: false,
   // Performance

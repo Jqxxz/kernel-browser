@@ -9,7 +9,7 @@
   <div id="bg"><div id="dim"></div></div>
 
   <main>
-    <div id="clock" hidden><div id="time"></div><div id="date"></div></div>
+    <div id="clock" hidden><div id="greet" hidden></div><div id="time"></div><div id="date"></div></div>
     <form id="f" autocomplete="off" hidden>
       <img id="engine-ic" alt="">
       <input id="q" type="search" placeholder="Search">
@@ -44,9 +44,25 @@
 
   <!-- customize -->
   <div id="cust" class="pop card" hidden>
-    <label class="chk"><input type="checkbox" id="opt-clock"> Clock</label>
-    <label class="chk"><input type="checkbox" id="opt-sites"> Shortcuts</label>
-    <label class="chk"><input type="checkbox" id="opt-search"> Search box</label>
+    <h3>Clock</h3>
+    <label class="chk"><input type="checkbox" data-set="newTabShowClock"> Show clock</label>
+    <div class="opts" data-need="newTabShowClock">
+      <div class="seg2" data-set="newTabClock24h"><button data-v="true">24 h</button><button data-v="false">12 h</button></div>
+      <div class="seg2" data-set="newTabClockSize"><button data-v="s">Small</button><button data-v="m">Medium</button><button data-v="l">Large</button></div>
+      <div class="seg2" data-set="newTabClockWeight"><button data-v="thin">Thin</button><button data-v="bold">Bold</button></div>
+      <label class="chk"><input type="checkbox" data-set="newTabClockSeconds"> Seconds</label>
+      <label class="chk"><input type="checkbox" data-set="newTabShowDate"> Date</label>
+      <label class="chk"><input type="checkbox" data-set="newTabGreeting"> Greeting</label>
+      <input type="text" data-set="newTabName" data-need="newTabGreeting" placeholder="Your name (optional)" maxlength="30">
+    </div>
+    <h3>Layout</h3>
+    <div class="seg2" data-set="newTabPosition"><button data-v="top">Top</button><button data-v="center">Centered</button></div>
+    <label class="chk"><input type="checkbox" data-set="newTabShowSearch"> Search box</label>
+    <label class="chk"><input type="checkbox" data-set="newTabShowShortcuts"> Shortcuts</label>
+    <div class="seg2" data-set="newTabTileStyle" data-need="newTabShowShortcuts"><button data-v="cards">Cards</button><button data-v="icons">Icons</button></div>
+    <h3>Background</h3>
+    <label class="range">Blur <input type="range" data-set="newTabBlur" min="0" max="24" step="2"></label>
+    <button class="btn sm" id="cust-bg">Change background …</button>
     <hr>
     <div id="imports"></div>
     <button class="btn sm" id="tiles-reset">Remove all shortcuts</button>

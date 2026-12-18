@@ -86,7 +86,31 @@ footer { position: fixed; left: 16px; right: 16px; bottom: 14px; display: flex; 
 
 /* Popups */
 .card { color: var(--text); }
-.pop { position: fixed; right: 16px; bottom: 56px; width: 260px; padding: 10px 14px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.pop { position: fixed; right: 16px; bottom: 56px; width: 280px; max-height: calc(100vh - 80px); overflow-y: auto; padding: 4px 14px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.pop h3 { margin: 12px 0 4px; font-size: 12px; text-transform: none; color: var(--muted); font-weight: 600; }
+.pop .opts { display: flex; flex-direction: column; gap: 2px; padding-left: 2px; }
+.pop input[type=text] { width: 100%; height: 30px; margin: 2px 0 4px; }
+.pop .range { margin: 4px 0 8px; }
+.seg2 { display: flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; margin: 4px 0; }
+.seg2 button { flex: 1; height: 28px; border: 0; background: transparent; color: var(--text); cursor: pointer; font-size: 12.5px; }
+.seg2 button + button { border-left: 1px solid var(--border); }
+.seg2 button:hover { background: var(--hover); }
+.seg2 button.on { background: var(--accent); color: #fff; }
+[data-need].off { display: none; }
+
+/* customizable layout */
+body[data-pos="center"] main { justify-content: safe center; padding-top: 24px; padding-bottom: 8vh; }
+#greet { font-size: 17px; color: rgba(255,255,255,.8); margin-bottom: 10px; }
+body[data-csize="s"] #time { font-size: 48px; }
+body[data-csize="l"] #time { font-size: 120px; letter-spacing: -3px; }
+body[data-cweight="bold"] #time { font-weight: 600; }
+/* shortcuts as large icons */
+body[data-tiles="icons"] #sites { grid-template-columns: repeat(auto-fill, 92px); gap: 14px 10px; width: min(760px, 94vw); }
+body[data-tiles="icons"] .site { flex-direction: column; justify-content: center; height: 92px; gap: 8px; padding: 6px 4px; text-align: center; }
+body[data-tiles="icons"] .site .ic { width: 46px; height: 46px; border-radius: 12px; font-size: 18px; }
+body[data-tiles="icons"] .site .ic img { width: 28px; height: 28px; }
+body[data-tiles="icons"] .site .t { flex: none; width: 100%; font-size: 12px; }
+body[data-tiles="icons"] .site .more { position: absolute; top: 2px; right: 2px; }
 .pop hr { border: 0; border-top: 1px solid var(--border); margin: 8px 0 10px; }
 .chk { display: flex; align-items: center; gap: 9px; padding: 5px 0; cursor: pointer; }
 .chk input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
