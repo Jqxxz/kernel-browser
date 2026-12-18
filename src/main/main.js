@@ -1016,6 +1016,7 @@ function localSuggestions(text) {
   return items;
 }
 const sugCache = new Map();
+let sugAbort = null;
 async function remoteSuggestions(q) {
   if (S().searchSuggestions === false || q.length > 100) return [];
   const key = S().searchEngine + '|' + q.toLowerCase();
@@ -1027,7 +1028,9 @@ async function remoteSuggestions(q) {
     : `https://duckduckgo.com/ac/?q=${encodeURIComponent(q)}&type=list&kl=us-en`;
   try {
     adblock.exempt(url);
-    const r = await session.defaultSession.fetch(url, { signal: AbortSignal.timeout(1500) });
+    // only the newest query matters: an older one still running is dropped (slow connections)
+    sugAbort?.abort(); const ctrl = sugAbort = new AbortController();
+    const r = await session.defaultSession.fetch(url, { signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(1500)]) });
     const j = await r.json();
     const v = (Array.isArray(j) && Array.isArray(j[1]) ? j[1] : []).filter(x => typeof x === 'string').slice(0, 6);
     sugCache.set(key, { t: Date.now(), v });
@@ -1888,6 +1891,8 @@ app.on('second-instance', (_e, argv) => {
 
 app.whenReady().then(() => {
   T('app ready');
+  // Chromium's own DNS resolver (parallel IPv4/IPv6, better cache) like Chrome; Electron uses the slower OS lookup on Windows
+  try { app.configureHostResolver({ enableBuiltInResolver: true, secureDnsMode: 'automatic' }); } catch {}
   store = new Store();
   T('store loaded');
   if (!store.settings.hardwareChecked) {
