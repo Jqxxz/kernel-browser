@@ -58,9 +58,7 @@ function applySettings(s) {
 darkMq.addEventListener('change', () => applySettings(settings));
 
 // search engine icon in the address bar
-let engine = null;
 function setEngine(e) {
-  engine = e;
   $('#engine-btn img').src = e.icon;
   $('#engine-btn').title = 'Searching with ' + e.name + ' – click to change';
   addr.placeholder = 'Search with ' + e.name + ' or enter address';

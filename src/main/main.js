@@ -146,8 +146,6 @@ const tabById = (id) => tabs.find(t => t.id === id);
 const tabByWc = (wc) => tabs.find(t => t.wc && t.wc.id === wc.id);
 const activeTab = () => tabById(activeId);
 
-function displayUrl(url) { return url; }
-
 // ------------------------------------------------------------------
 // Tabs
 // ------------------------------------------------------------------
@@ -177,7 +175,6 @@ function createView(tab) {
 
 // Turbo: a new tab is kept preloaded -> Ctrl+T appears instantly
 const turbo = () => (store ? S().performanceMode : perfMode) === 'optimized';
-const lite = () => (store ? S().performanceMode : perfMode) === 'lite';
 let spareTab = null, spareTimer = null;
 const isNewTabUrl = (u) => /^kernel:\/\/newtab\/?$/.test(u || '');
 function warmSpare(delay = 1500) {

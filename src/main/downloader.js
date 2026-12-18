@@ -291,7 +291,7 @@ class Downloader extends EventEmitter {
     }
     // end game: a connection that stalls (3 s without data) or crawls holds up the finish -> take its rest over
     if (big && (now - big._lastData > 3000 || rate(big) < 0.2 * Math.max(...i._parts.filter(p => p.active).map(rate)))) {
-      big._kick = true; big._ctrl?.abort(); i._kicks = (i._kicks || 0) + 1;
+      big._kick = true; big._ctrl?.abort();
     }
     return big ? 'wait' : null;
   }
@@ -299,7 +299,6 @@ class Downloader extends EventEmitter {
   // one byte range: a direct connection first (no per-server limit, cookies + referrer carried over),
   // the browser's own network stack if that doesn't work (proxies, special certificates)
   async _openRange(i, p, signal) {
-    i._opened = (i._opened || 0) + 1;
     const headers = { Range: `bytes=${p.pos}-${p.end}`, 'Accept-Encoding': 'identity', ...refererFor(i.url, i._referrer) };
     if (i._transport !== 'chromium') {
       try {
@@ -387,10 +386,9 @@ class Downloader extends EventEmitter {
         bufStart += len;
       };
       // watchdog: no data for 15 s -> drop this connection and reconnect
-      let got = 0;
       const dog = setInterval(() => {
         const now = Date.now();
-        if (now - lastData > 15000) { slow = true; i._stalls = (i._stalls || 0) + 1; ctrl.abort(); return; }
+        if (now - lastData > 15000) { slow = true; ctrl.abort(); return; }
         // (no killing of merely slow connections: on a busy line that only restarts TCP and loses speed;
         //  the end game in _nextPart takes over the rest of a slow connection when it matters)
       }, 1000);
@@ -410,7 +408,7 @@ class Downloader extends EventEmitter {
           if (room <= 0) break;
           const c = chunk.length > room ? chunk.subarray(0, room) : chunk;
           buf.push(Buffer.from(c.buffer, c.byteOffset, c.length)); bufLen += c.length;
-          p.pos += c.length; i.received += c.length; got += c.length; p._got += c.length; p._lastData = lastData; i._lastAnyData = lastData;
+          p.pos += c.length; i.received += c.length; p._got += c.length; p._lastData = lastData; i._lastAnyData = lastData;
           if (bufLen >= BLOCK) await flush();
           if (p.pos > p.end) break;
         }
@@ -424,7 +422,7 @@ class Downloader extends EventEmitter {
         if (i.state !== 'progressing') return;
         if (p._kick) return;  // another connection takes over the rest of this part
         if (slow) continue;   // replaced a stalled/slow connection: reconnect right away
-        p._failed = (p._failed || 0) + 1; i._errs = (i._errs || 0) + 1; i._lastErr = String(e.message || e);
+        p._failed = (p._failed || 0) + 1;
         // hotspot / Wi-Fi dropouts: keep trying as long as the connection came back within the last 3 minutes
         if (p._failed > 8 && Date.now() - (i._lastAnyData || i.started) > 180000) { i._fatal = e; return; }
         await new Promise(r => setTimeout(r, Math.min(8000, 500 * 2 ** (p._failed - 1)))); // then continue from the last byte
