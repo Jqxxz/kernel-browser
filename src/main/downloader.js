@@ -125,20 +125,18 @@ class Downloader extends EventEmitter {
     const url = item.getURL();
     const total = item.getTotalBytes();
     const tryFast = s.fastDownloads && /^https?:/.test(url) && total >= MIN_SPLIT_SIZE;
-    if (!tryFast) return this._trackChromium(item, savePath);
-    // big file: shown at once; meanwhile check whether the server allows several connections
-    item.pause();
-    const ph = this._placeholder(url, path.basename(savePath), total);
+    // the download starts right away (it used to wait up to 4 s for the server check below)
+    const i = this._trackChromium(item, savePath);
+    if (!tryFast) return;
+    // meanwhile: does the server allow several connections? Then switch to the parallel engine,
+    // in the same entry - but only while little has arrived yet (otherwise Chromium simply finishes)
     let info = null;
     try { info = await this.probe(ses, url, referrer); } catch {}
-    if (ph.state === 'cancelled') { try { item.cancel(); } catch {} return; }
-    if (info && info.size >= MIN_SPLIT_SIZE && item.getState() !== 'cancelled') {
-      item.cancel();
-      this.startSegmented(ses, { url: info.finalUrl, size: info.size, savePath, referrer, id: ph.id });
-      return;
-    }
-    if (item.getState() !== 'cancelled') item.resume();
-    this._trackChromium(item, savePath, ph.id);
+    if (!info || info.size < MIN_SPLIT_SIZE || item.getState() !== 'progressing' || i.state !== 'progressing') return;
+    if (item.getReceivedBytes() > info.size * 0.3) return;
+    i._switching = true;
+    try { item.cancel(); } catch {}
+    this.startSegmented(ses, { url: info.finalUrl, size: info.size, savePath, referrer, id: i.id });
   }
 
   _trackChromium(item, savePath, reuseId) {
@@ -147,6 +145,7 @@ class Downloader extends EventEmitter {
       state: 'progressing', speed: 0, connections: 1, started: Date.now(), engine: 'chromium', _item: item, _last: { t: Date.now(), b: 0 } };
     this.items.set(id, i);
     item.on('updated', (_e, state) => {
+      if (i._switching) return;
       i.received = item.getReceivedBytes();
       i.total = item.getTotalBytes();
       i.state = item.isPaused() ? 'paused' : state === 'interrupted' ? 'interrupted' : 'progressing';
@@ -154,6 +153,7 @@ class Downloader extends EventEmitter {
       this._emit(i);
     });
     item.once('done', (_e, state) => {
+      if (i._switching) return; // handed over to the parallel engine
       i.state = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'failed';
       i.received = item.getReceivedBytes();
       i.speed = 0;
@@ -161,6 +161,7 @@ class Downloader extends EventEmitter {
       if (i.state === 'completed') this.emit('completed', this._public(i));
     });
     this._emit(i);
+    return i;
   }
 
   _speed(i) {

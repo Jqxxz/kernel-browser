@@ -816,7 +816,10 @@ function setupSession(ses) {
     }
     item.setSavePath(savePath);
     let referrer = ''; try { referrer = wc?.getURL?.() || ''; } catch {}
-    downloader.handleChromiumItem(ses, item, referrer, savePath);
+    downloader.handleChromiumItem(ses, item, referrer, savePath).catch(() => {});
+    // a tab that was opened only for this download (link with target=_blank, window.open) stays empty: close it
+    const dt = wc && tabs.find(x => x.wc === wc);
+    if (dt && (!referrer || referrer === 'about:blank') && tabs.length > 1) setTimeout(() => { if (tabs.includes(dt) && !dt.wc?.getURL()) closeTab(dt.id); }, 300);
     sendUi('toggle-panel', 'downloads-open');
   });
 
