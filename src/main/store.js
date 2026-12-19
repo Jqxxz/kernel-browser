@@ -52,6 +52,13 @@ const DEFAULT_SETTINGS = {
   newTabTileColor: '#101014',
   newTabTileLabels: true,
   newTabOrder: ['clock', 'search', 'sites', 'note'],
+  newTabDateColor: '', newTabGreetColor: '',
+  newTabSearchBg: '', newTabSearchText: '',
+  newTabTileText: '', newTabIconBg: '',
+  newTabNoteBg: '', newTabNoteText: '',
+  newTabFree: false,                 // widgets placed freely (dragged) instead of one below the other
+  newTabWidgets: {},                 // { clock: { x, y, s } ... } centre in % of the window, scale
+  newTabLive: {},                    // chosen live wallpaper { id, page, thumb }
   newTabShowNote: false,             // small note on the new tab page
   newTabNote: '',
   newTabBgStamp: 0,

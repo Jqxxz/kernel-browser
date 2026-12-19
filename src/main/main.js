@@ -70,7 +70,7 @@ app.commandLine.appendSwitch('process-per-site'); // no Windows media overlay po
 app.commandLine.appendSwitch('lang', 'en-US'); // built-in Chromium texts (form validation, PDF viewer ...) in English
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'kernel', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: false } },
+  { scheme: 'kernel', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: false, stream: true } }, // stream: video (live wallpapers)
 ]);
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
@@ -891,6 +891,10 @@ function setupProtocol() {
 function kernelHandler(req) {
   {
     const u = new URL(req.url);
+    if (u.hostname === 'newtab' && u.pathname === '/live') {
+      const f = fs.readdirSync(app.getPath('userData')).find(n => /^newtab-live\.(webm|mp4|ogv)$/.test(n));
+      return f ? net.fetch(pathToFileURL(path.join(app.getPath('userData'), f)).toString(), { headers: req.headers }) : new Response('', { status: 404 });
+    }
     if (u.hostname === 'newtab' && u.pathname === '/bg') {
       const bg = fs.readdirSync(app.getPath('userData')).find(f => /^newtab-bg\./.test(f));
       return bg ? net.fetch(pathToFileURL(path.join(app.getPath('userData'), bg)).toString()) : new Response('', { status: 404 });
@@ -1450,6 +1454,9 @@ function setupIpc() {
       case 'set-wallpaper': return setWallpaper(a[0]);
       case 'wallhaven': return wallhavenSearch(a[0], a[1], a[2]);
       case 'wallhaven-cats': return Object.keys(WH_CATS);
+      case 'live-cats': return Object.keys(LIVE_CATS);
+      case 'live': return liveSearch(a[0], a[1]);
+      case 'set-live': return setLiveWallpaper(a[0], (got, total) => { if (!e.sender.isDestroyed()) e.sender.send('kernel:event', { type: 'live', got, total }); });
       case 'import-offer': return importOffer();
       case 'update-check': updateInfo = await updater.check(); return updateInfo;
       case 'update-install': {
@@ -1703,6 +1710,62 @@ async function wallhavenSearch(cat, query, page = 1) {
   whCache.set(url, { t: Date.now(), v });
   return v;
 }
+// ---------------- Live wallpapers (moving backgrounds) ----------------
+// Freely licensed videos from Wikimedia Commons, by category (no search engine, no account).
+// The chosen video is downloaded once (720p, light) and plays from disk.
+const LIVE_CATS = { Best: 'Featured_media_of_time-lapse_videos', Clouds: 'Time-lapse_videos_of_clouds', Sunsets: 'Time-lapse_videos_of_sunsets',
+  'Night sky': 'Time-lapse_videos_of_astronomy', Cities: 'Time-lapse_videos_of_cities', Nature: 'Time-lapse_videos_of_nature', Drone: 'Drone_videos_of_nature',
+  Waterfalls: 'Videos_of_waterfalls', Fire: 'Videos_of_fire', Snow: 'Time-lapse_videos_of_snow', Earth: 'Videos_of_satellite_pictures_of_Earth' };
+const liveCache = new Map();
+async function liveSearch(cat, cont = '') {
+  const c = LIVE_CATS[cat] || LIVE_CATS.Best;
+  const params = new URLSearchParams({ action: 'query', format: 'json', generator: 'categorymembers', gcmtitle: 'Category:' + c, gcmtype: 'file',
+    gcmlimit: '50', prop: 'videoinfo', viprop: 'size|mime|derivatives|url', viurlwidth: '400' });
+  if (cont) params.set('gcmcontinue', String(cont).slice(0, 200));
+  const url = 'https://commons.wikimedia.org/w/api.php?' + params;
+  if (liveCache.has(url)) return liveCache.get(url);
+  adblock.exempt(url);
+  const res = await net.fetch(url, { headers: { 'Api-User-Agent': 'Kernel-browser/1.0 (live wallpapers; github.com/Jqxxz/kernel-browser)' }, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const j = await res.json();
+  const items = [];
+  for (const p of Object.values(j.query?.pages || {})) {
+    const v = p.videoinfo?.[0];
+    if (!v || !/^video\//.test(v.mime || '') || (v.width || 0) < 1280 || (v.duration || 0) < 4) continue;
+    // a light copy: 720p (WebM / MP4) instead of the huge original
+    const d = (v.derivatives || []).filter(x => /video\/(webm|mp4)/.test(x.type || '') && x.height).sort((a, b) => Math.abs(a.height - 720) - Math.abs(b.height - 720))[0];
+    const src = d?.src || (v.size < 80e6 ? v.url : '');
+    if (!src || !/^https:\/\/upload\.wikimedia\.org\//.test(src)) continue;
+    items.push({ id: p.title.replace(/^File:/, ''), thumb: v.thumburl || '', src, w: v.width, h: v.height, dur: Math.round(v.duration), page: v.descriptionurl || '' });
+  }
+  const r = { items, cont: j.continue?.gcmcontinue || '' };
+  liveCache.set(url, r);
+  return r;
+}
+async function setLiveWallpaper(it, onProgress) {
+  const src = String(it?.src || '');
+  if (!/^https:\/\/upload\.wikimedia\.org\/[^?#]+\.(webm|mp4|ogv)$/i.test(src)) throw new Error('invalid');
+  adblock.exempt(src);
+  const res = await net.fetch(src, { signal: AbortSignal.timeout(10 * 60000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const total = Number(res.headers.get('content-length')) || 0;
+  const ud = app.getPath('userData'), tmp = path.join(ud, 'newtab-live.part');
+  const out = fs.createWriteStream(tmp);
+  let got = 0, last = 0;
+  for await (const chunk of res.body) {
+    got += chunk.length;
+    if (!out.write(Buffer.from(chunk))) await new Promise(r => out.once('drain', r));
+    if (Date.now() - last > 250) { last = Date.now(); onProgress?.(got, total); }
+  }
+  await new Promise((r, j) => out.end(e => e ? j(e) : r()));
+  for (const f of fs.readdirSync(ud)) if (/^newtab-live\.(webm|mp4|ogv)$/.test(f)) fs.unlinkSync(path.join(ud, f));
+  const ext = src.split('.').pop().toLowerCase();
+  fs.renameSync(tmp, path.join(ud, 'newtab-live.' + ext));
+  store.setSettings({ newTabBackground: 'live', newTabLive: { id: String(it.id || '').slice(0, 200), page: String(it.page || '').slice(0, 400), thumb: String(it.thumb || '').slice(0, 600) }, newTabBgStamp: Date.now() });
+  broadcastSettings();
+  return true;
+}
+
 async function setWallpaper(w) {
   const id = String(w?.id || ''), full = String(w?.full || '');
   if (!/^[a-z0-9]{4,10}$/.test(id) || !new RegExp(`^https://w\\.wallhaven\\.cc/full/[a-z0-9]{2}/wallhaven-${id}\\.(jpg|png)$`).test(full)) throw new Error('invalid');

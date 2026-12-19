@@ -31,20 +31,24 @@ function tick() {
 function applyBg() {
   const v = S.newTabBackground || '#000000';
   const bg = $('#bg');
-  const image = v === 'image';
-  bg.style.backgroundImage = image ? `url("kernel://newtab/bg?${S.newTabBgStamp || ''}")` : 'none';
+  const live = v === 'live', image = v === 'image' || live;
+  bg.style.backgroundImage = v === 'image' ? `url("kernel://newtab/bg?${S.newTabBgStamp || ''}")` : live && S.newTabLive?.thumb ? `url("${S.newTabLive.thumb}")` : 'none';
   bg.style.backgroundColor = image ? '#000' : v;
+  const vid = $('#bgvid'), want = live ? `kernel://newtab/live?${S.newTabBgStamp || ''}` : '';
+  if (vid.dataset.src !== want) { vid.dataset.src = want; if (want) { vid.src = want; vid.hidden = false; if (!document.hidden) vid.play().catch(() => {}); } else { vid.pause(); vid.removeAttribute('src'); vid.load(); vid.hidden = true; } }
   $('#dim').style.opacity = image ? (S.newTabDim ?? 25) / 100 : 0;
   // blur: scaled up a bit so the blurred edges stay outside the window
   const blur = image ? Number(S.newTabBlur) || 0 : 0;
   bg.style.filter = blur ? `blur(${blur}px)` : ''; bg.style.inset = blur ? `-${blur * 2}px` : '';
-  $('#credit').textContent = image && S.newTabWallpaper ? 'Image: wallhaven.cc/w/' + S.newTabWallpaper : '';
+  $('#credit').textContent = live ? 'Video: Wikimedia Commons · ' + (S.newTabLive?.id || '').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' ').slice(0, 70)
+    : v === 'image' && S.newTabWallpaper ? 'Image: wallhaven.cc/w/' + S.newTabWallpaper : '';
   $('#dim-range').value = S.newTabDim ?? 25; $('#dim-val').textContent = (S.newTabDim ?? 25) + ' %';
   markSelected();
 }
 function markSelected() {
   for (const b of document.querySelectorAll('.wp')) {
     const on = b.dataset.color ? S.newTabBackground === b.dataset.color
+      : b.dataset.live ? S.newTabBackground === 'live' && S.newTabLive?.id === b.dataset.live
       : b.dataset.id ? S.newTabBackground === 'image' && S.newTabWallpaper === b.dataset.id
       : S.newTabBackground === 'image' && !S.newTabWallpaper;
     b.classList.toggle('on', on);
@@ -52,10 +56,20 @@ function markSelected() {
 }
 // ---------- Gallery (wallhaven.cc) ----------
 let whCats = [], whPage = 1, whLast = 1, whQuery = '', whSeq = 0;
+let galleryMode = 'images', liveCats = [], liveCont = '';
+$('#drawer-tabs').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b || b.dataset.m === galleryMode) return;
+  galleryMode = b.dataset.m;
+  $('#drawer-tabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  $('#wh-search').hidden = galleryMode === 'live';
+  cat = galleryMode === 'live' ? 'Best' : 'Popular'; whQuery = '';
+  renderCats(); renderGallery();
+};
 async function renderCats() {
+  if (galleryMode === 'live' && !liveCats.length) liveCats = await kern.call('live-cats').catch(() => []);
   if (!whCats.length) whCats = await kern.call('wallhaven-cats').catch(() => []);
   const box = $('#cats'); box.innerHTML = '';
-  for (const c of [...whCats, 'Colors']) {
+  for (const c of galleryMode === 'live' ? liveCats : [...whCats, 'Colors']) {
     const b = document.createElement('button');
     b.textContent = c; b.classList.toggle('on', !whQuery && c === cat);
     b.onclick = () => { cat = c; whQuery = ''; $('#wh-q').value = ''; renderCats(); renderGallery(); };
@@ -80,8 +94,9 @@ function wpButton(it) {
 async function renderGallery(more = false) {
   const g = $('#gallery');
   const seq = ++whSeq;
-  if (!more) { g.innerHTML = ''; g.scrollTop = 0; whPage = 1; }
+  if (!more) { g.innerHTML = ''; g.scrollTop = 0; whPage = 1; liveCont = ''; }
   g.querySelector('.more-btn')?.remove();
+  if (galleryMode === 'live') return renderLive(g, seq, more);
   if (!whQuery && cat === 'Colors') {
     for (const [name, c] of WP_COLORS) {
       const b = document.createElement('button');
@@ -121,6 +136,48 @@ async function renderGallery(more = false) {
     note.textContent = 'Wallhaven is not reachable right now.';
   }
 }
+// moving backgrounds: thumbnails with length; click downloads the video once (with progress)
+async function renderLive(g, seq, more) {
+  const note = document.createElement('p'); note.className = 'gal-note'; note.textContent = 'Loading …';
+  g.appendChild(note);
+  try {
+    const r = await kern.call('live', cat, more ? liveCont : '');
+    if (seq !== whSeq) return;
+    note.remove();
+    liveCont = r.cont;
+    if (!r.items.length && !more) { note.textContent = 'No videos in this category right now.'; g.appendChild(note); }
+    for (const it of r.items) {
+      const b = document.createElement('button');
+      b.className = 'wp'; b.dataset.live = it.id; b.title = it.id.replace(/_/g, ' ');
+      b.style.backgroundImage = it.thumb ? `url("${it.thumb}")` : '';
+      b.innerHTML = `<i class="play">▶</i><i class="dur">${Math.floor(it.dur / 60)}:${String(it.dur % 60).padStart(2, '0')}</i><span></span>`;
+      b.querySelector('span').textContent = it.id.replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' ');
+      b.onclick = async () => {
+        if (b.classList.contains('loading')) return;
+        b.classList.add('loading'); liveBtn = b;
+        try { await kern.call('set-live', it); }
+        catch { b.querySelector('span').textContent = 'Download failed'; }
+        b.classList.remove('loading'); liveBtn = null;
+      };
+      g.appendChild(b);
+    }
+    if (liveCont) {
+      const m = document.createElement('button');
+      m.className = 'btn sm more-btn'; m.textContent = 'Load more';
+      m.onclick = () => renderGallery(true);
+      g.appendChild(m);
+    }
+    markSelected();
+  } catch {
+    if (seq !== whSeq) return;
+    note.textContent = 'Wikimedia Commons is not reachable right now.';
+  }
+}
+let liveBtn = null;
+kern.onEvent((d) => { if (d.type === 'live' && liveBtn) liveBtn.querySelector('span').textContent = `Downloading … ${Math.round(d.got / 1048576)}${d.total ? ' / ' + Math.round(d.total / 1048576) : ''} MB`; });
+// the video only plays while the new tab is on screen
+document.addEventListener('visibilitychange', () => { const v = $('#bgvid'); if (!v.hidden) { if (document.hidden) v.pause(); else v.play().catch(() => {}); } });
+
 $('#wh-search').addEventListener('submit', (e) => {
   e.preventDefault();
   whQuery = $('#wh-q').value.trim();
@@ -295,6 +352,7 @@ function renderCust() {
     const val = el.nextElementSibling; if (el.type === 'range' && val?.classList.contains('val')) val.textContent = rangeText(k, v);
   }
   for (const el of document.querySelectorAll('#cust [data-need]')) el.classList.toggle('off', !S[el.dataset.need]);
+  for (const el of document.querySelectorAll('#cust [data-need-not]')) el.classList.toggle('off', !!S[el.dataset.needNot]);
   for (const el of document.querySelectorAll('#cust [data-need-pos]')) el.classList.toggle('off', (S.newTabPosition || 'top') !== el.dataset.needPos);
   for (const b of document.querySelectorAll('.fontbtn')) { const f = S[b.dataset.font] || ''; b.textContent = fontLabel(f); b.style.fontFamily = fontCss(f) || ''; }
   renderOrder();
@@ -323,6 +381,18 @@ function applyDesign() {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(S.newTabTileColor || '');
   st.setProperty('--tile-rgb', m ? m.slice(1).map(h => parseInt(h, 16)).join(',') : '16,16,20'); st.setProperty('--tile-a', (S.newTabTileOpacity ?? 72) / 100);
   if (S.newTabTileLabels === false) d.nolabels = ''; else delete d.nolabels;
+  // colors of single elements ('' = default look)
+  const hex = (v) => /^#[0-9a-f]{6}$/i.test(v || '') ? v : '';
+  const rgba = (v, a) => { const m = /^#(..)(..)(..)$/.exec(hex(v)); return m ? `rgba(${m.slice(1).map(x => parseInt(x, 16)).join(',')},${a})` : ''; };
+  $('#date').style.color = hex(S.newTabDateColor); $('#greet').style.color = hex(S.newTabGreetColor);
+  $('#q').style.background = rgba(S.newTabSearchBg, (S.newTabSearchOpacity ?? 78) / 100); $('#q').style.color = hex(S.newTabSearchText);
+  $('#note').style.background = rgba(S.newTabNoteBg, .78); $('#note').style.color = hex(S.newTabNoteText);
+  hex(S.newTabTileText) ? st.setProperty('--tile-text', S.newTabTileText) : st.removeProperty('--tile-text');
+  hex(S.newTabIconBg) ? st.setProperty('--icon-bg', S.newTabIconBg) : st.removeProperty('--icon-bg');
+  if (hex(S.newTabBackground)) $('#bg-color').value = S.newTabBackground;
+  // free placement
+  if (S.newTabFree) { d.free = ''; for (const el of document.querySelectorAll('.w')) place(el, wpos(el.dataset.w)); }
+  else { delete d.free; for (const el of document.querySelectorAll('.w')) { el.style.left = el.style.top = el.style.transform = ''; } }
   // order of the blocks on the page
   const order = Array.isArray(S.newTabOrder) ? S.newTabOrder : ORDER_DEFAULT;
   ORDER_DEFAULT.forEach(k => { const el = $(ORDER_EL[k]); if (el) el.style.order = Math.max(0, order.indexOf(k)) * 2; });
@@ -381,13 +451,17 @@ $('#font-q').oninput = renderFonts;
 $('#font-close').onclick = () => { $('#fontpick').hidden = true; };
 for (const b of document.querySelectorAll('.fontbtn')) b.onclick = () => openFontPicker(b.dataset.font);
 $('#text-color-reset').onclick = () => kern.call('set', { newTabTextColor: '' });
+for (const b of document.querySelectorAll('[data-clear]')) b.onclick = () => kern.call('set', { [b.dataset.clear]: '' });
+$('#bg-color').oninput = (e) => kern.call('set', { newTabBackground: e.target.value });
 
 // back to the original look (keeps name, note, shortcuts and background image)
 const DESIGN_DEFAULTS = { newTabShowClock: true, newTabClock24h: true, newTabClockSeconds: false, newTabShowDate: true, newTabClockSize: 'm', newTabClockWeight: 'thin',
   newTabClockFont: 'default', newTabClockColor: '', newTabClockSpacing: 0, newTabGreeting: false, newTabShadow: true, newTabTextFont: '', newTabTextColor: '',
   newTabDateSize: 15, newTabGreetSize: 17, newTabPosition: 'top', newTabTopSpace: 16, newTabShowSearch: false, newTabSearchWidth: 560, newTabSearchOpacity: 78,
   newTabShowShortcuts: true, newTabTileStyle: 'cards', newTabTileSize: 'm', newTabColumns: 0, newTabGap: 8, newTabRadius: 10, newTabTileOpacity: 72,
-  newTabTileColor: '#101014', newTabTileLabels: true, newTabOrder: ORDER_DEFAULT, newTabShowNote: false, newTabMinimal: false, newTabBlur: 0, newTabDim: 25 };
+  newTabTileColor: '#101014', newTabTileLabels: true, newTabOrder: ORDER_DEFAULT, newTabShowNote: false, newTabMinimal: false, newTabBlur: 0, newTabDim: 25,
+  newTabDateColor: '', newTabGreetColor: '', newTabSearchBg: '', newTabSearchText: '', newTabTileText: '', newTabIconBg: '', newTabNoteBg: '', newTabNoteText: '',
+  newTabFree: false, newTabWidgets: {} };
 $('#design-reset').onclick = () => { if (confirm('Reset the look of the new tab page?')) kern.call('set', DESIGN_DEFAULTS); };
 $('#cust-bg').onclick = (e) => { e.stopPropagation(); openDrawer(); };
 // clock color: white, accent color or an own color
@@ -447,3 +521,62 @@ if (window.kernTheme?.current) onSettings(window.kernTheme.current);
 else kern.call('settings').then(s => { if (!started) onSettings(s); });
 // preloaded tab: update the clock right away when it becomes visible
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#clock').hidden) tick(); });
+
+// ---------------- Movable widgets ----------------
+// Each widget (clock, search box, shortcuts, note) can be dragged anywhere and scaled with the mouse wheel.
+// Positions are the widget centre in % of the window, so they fit any window size.
+var WDEF = { clock: { x: 50, y: 24, s: 1 }, search: { x: 50, y: 42, s: 1 }, sites: { x: 50, y: 62, s: 1 }, note: { x: 50, y: 88, s: 1 } };
+var wposLive = null, arranging = false; // var: applyDesign() may run before this line
+function wpos(k) { const all = wposLive || S.newTabWidgets || {}; return { ...WDEF[k], ...(all[k] || {}) }; }
+function place(el, p) { el.style.left = p.x + '%'; el.style.top = p.y + '%'; el.style.transform = `translate(-50%, -50%) scale(${p.s})`; }
+function startArrange() {
+  $('#cust').hidden = true;
+  if (!S.newTabFree) {
+    // start from where the widgets are now, so nothing jumps
+    const pos = {};
+    for (const el of document.querySelectorAll('.w')) {
+      if (el.hidden) continue;
+      const r = el.getBoundingClientRect();
+      pos[el.dataset.w] = { x: +((r.left + r.width / 2) / innerWidth * 100).toFixed(2), y: +((r.top + r.height / 2) / innerHeight * 100).toFixed(2), s: 1 };
+    }
+    wposLive = pos;
+    kern.call('set', { newTabFree: true, newTabWidgets: pos });
+  }
+  arranging = true; document.body.classList.add('editing'); $('#editbar').hidden = false;
+}
+function stopArrange() { arranging = false; document.body.classList.remove('editing'); $('#editbar').hidden = true; $('#guide-v').hidden = $('#guide-h').hidden = true; }
+$('#arrange').onclick = (e) => { e.stopPropagation(); startArrange(); };
+$('#edit-done').onclick = stopArrange;
+$('#edit-reset').onclick = () => { wposLive = null; kern.call('set', { newTabFree: false, newTabWidgets: {} }); stopArrange(); };
+let drag = null, saveT = null;
+const saveWidgets = () => { clearTimeout(saveT); saveT = setTimeout(() => kern.call('set', { newTabWidgets: wposLive }), 250); };
+document.addEventListener('pointerdown', (e) => {
+  if (!arranging) return;
+  const el = e.target.closest('.w'); if (!el) return;
+  e.preventDefault();
+  wposLive = wposLive || { ...(S.newTabWidgets || {}) };
+  const p = wpos(el.dataset.w);
+  drag = { el, k: el.dataset.w, sx: e.clientX, sy: e.clientY, p };
+  el.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  let x = drag.p.x + (e.clientX - drag.sx) / innerWidth * 100, y = drag.p.y + (e.clientY - drag.sy) / innerHeight * 100;
+  // snap to the middle of the window
+  const snapX = Math.abs(x - 50) < 1.2, snapY = Math.abs(y - 50) < 1.2;
+  if (snapX) x = 50; if (snapY) y = 50;
+  $('#guide-v').hidden = !snapX; $('#guide-h').hidden = !snapY;
+  const p = { x: Math.max(0, Math.min(100, +x.toFixed(2))), y: Math.max(0, Math.min(100, +y.toFixed(2))), s: drag.p.s };
+  wposLive[drag.k] = p; place(drag.el, p);
+});
+document.addEventListener('pointerup', () => { if (!drag) return; drag = null; $('#guide-v').hidden = $('#guide-h').hidden = true; saveWidgets(); });
+document.addEventListener('wheel', (e) => {
+  if (!arranging) return;
+  const el = e.target.closest('.w'); if (!el) return;
+  e.preventDefault();
+  wposLive = wposLive || { ...(S.newTabWidgets || {}) };
+  const p = wpos(el.dataset.w);
+  p.s = Math.max(0.4, Math.min(2.5, +(p.s * (e.deltaY < 0 ? 1.06 : 1 / 1.06)).toFixed(3)));
+  wposLive[el.dataset.w] = p; place(el, p); saveWidgets();
+}, { passive: false });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && arranging) stopArrange(); });

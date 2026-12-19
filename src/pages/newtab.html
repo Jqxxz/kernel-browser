@@ -6,11 +6,17 @@
 <link rel="stylesheet" href="kernel://newtab/newtab.css">
 </head>
 <body>
-  <div id="bg"><div id="dim"></div></div>
+  <div id="bg"><video id="bgvid" muted loop playsinline hidden></video><div id="dim"></div></div>
+  <div id="guide-v" class="guide v" hidden></div><div id="guide-h" class="guide h" hidden></div>
+  <div id="editbar" class="card" hidden>
+    <span>Drag widgets to move them · scroll on one to make it bigger or smaller</span>
+    <button class="btn sm" id="edit-reset">Reset positions</button>
+    <button class="btn sm primary" id="edit-done">Done</button>
+  </div>
 
   <main>
-    <div id="clock" hidden><div id="greet" hidden></div><div id="time"></div><div id="date"></div></div>
-    <form id="f" autocomplete="off" hidden>
+    <div id="clock" class="w" data-w="clock" hidden><div id="greet" hidden></div><div id="time"></div><div id="date"></div></div>
+    <form id="f" class="w" data-w="search" autocomplete="off" hidden>
       <img id="engine-ic" alt="">
       <input id="q" type="search" placeholder="Search">
     </form>
@@ -20,8 +26,8 @@
       <button class="btn sm" id="offer-no">No thanks</button>
       <button class="btn sm primary" id="offer-yes">Import</button>
     </div>
-    <div id="sites"></div>
-    <textarea id="note" class="glass" placeholder="Note …" spellcheck="false" hidden></textarea>
+    <div id="sites" class="w" data-w="sites"></div>
+    <textarea id="note" class="glass w" data-w="note" placeholder="Note …" spellcheck="false" hidden></textarea>
   </main>
 
   <footer>
@@ -34,6 +40,7 @@
   <!-- background gallery -->
   <aside id="drawer" hidden>
     <header><h2>Background</h2><span class="grow"></span><button class="x" id="drawer-close" title="Close">✕</button></header>
+    <div class="seg2" id="drawer-tabs"><button data-m="images" class="on">Images</button><button data-m="live">Live (moving)</button></div>
     <form id="wh-search" autocomplete="off"><input id="wh-q" type="search" placeholder="Search images, e.g. porsche, ocean, bleach …"></form>
     <nav id="cats"></nav>
     <div id="gallery"></div>
@@ -68,6 +75,19 @@
       <div class="fontrow">Text font <button class="fontbtn" data-font="newTabTextFont"></button></div>
       <div class="row2">Text color <span class="grow"></span><button class="btn sm" id="text-color-reset">White</button><input type="color" data-set="newTabTextColor" id="text-color"></div>
     </details>
+    <details><summary>Colors</summary>
+      <div class="colors">
+        <label>Date<span class="grow"></span><input type="color" data-set="newTabDateColor"><button class="x sm" data-clear="newTabDateColor" title="Default">↺</button></label>
+        <label>Greeting<span class="grow"></span><input type="color" data-set="newTabGreetColor"><button class="x sm" data-clear="newTabGreetColor" title="Default">↺</button></label>
+        <label>Search box<span class="grow"></span><input type="color" data-set="newTabSearchBg"><button class="x sm" data-clear="newTabSearchBg" title="Default">↺</button></label>
+        <label>Search text<span class="grow"></span><input type="color" data-set="newTabSearchText"><button class="x sm" data-clear="newTabSearchText" title="Default">↺</button></label>
+        <label>Shortcut names<span class="grow"></span><input type="color" data-set="newTabTileText"><button class="x sm" data-clear="newTabTileText" title="Default">↺</button></label>
+        <label>Icon background<span class="grow"></span><input type="color" data-set="newTabIconBg"><button class="x sm" data-clear="newTabIconBg" title="Default">↺</button></label>
+        <label>Note<span class="grow"></span><input type="color" data-set="newTabNoteBg"><button class="x sm" data-clear="newTabNoteBg" title="Default">↺</button></label>
+        <label>Note text<span class="grow"></span><input type="color" data-set="newTabNoteText"><button class="x sm" data-clear="newTabNoteText" title="Default">↺</button></label>
+        <label>Background color<span class="grow"></span><input type="color" id="bg-color"></label>
+      </div>
+    </details>
     <details><summary>Search box</summary>
       <label class="chk"><input type="checkbox" data-set="newTabShowSearch"> Show search box</label>
       <label class="range" data-need="newTabShowSearch">Width <input type="range" data-set="newTabSearchWidth" min="280" max="1000" step="20"><span class="val"></span></label>
@@ -87,7 +107,9 @@
       </div>
     </details>
     <details><summary>Layout</summary>
-      <div class="seg2" data-set="newTabPosition"><button data-v="top">Top</button><button data-v="center">Centered</button></div>
+      <button class="btn sm primary" id="arrange">Arrange widgets …</button>
+      <label class="chk"><input type="checkbox" data-set="newTabFree"> Free placement (widgets where you drag them)</label>
+      <div class="seg2" data-set="newTabPosition" data-need-not="newTabFree"><button data-v="top">Top</button><button data-v="center">Centered</button></div>
       <label class="range" data-need-pos="top">Space above <input type="range" data-set="newTabTopSpace" min="0" max="40" step="1"><span class="val"></span></label>
       <div class="order" id="order"></div>
       <label class="chk"><input type="checkbox" data-set="newTabShowNote"> Note</label>
