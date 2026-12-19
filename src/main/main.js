@@ -442,11 +442,15 @@ function broadcastSettings() {
   applyTheme();
 }
 
+const frameIsLight = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) > 150; };
 function applyTheme() {
   nativeTheme.themeSource = S().theme;
   if (win && process.platform !== 'darwin') {
     const dark = nativeTheme.shouldUseDarkColors;
-    try { win.setTitleBarOverlay({ color: dark ? '#0c0c0f' : '#eeeef1', symbolColor: dark ? '#ececf1' : '#0c0c0f', height: overlayH }); } catch {}
+    // own frame colour: window buttons in the same colour, symbols black or white depending on brightness
+    const fc = /^#[0-9a-f]{6}$/i.test(S().frameColor || '') ? S().frameColor : '';
+    const light = fc ? frameIsLight(fc) : !dark;
+    try { win.setTitleBarOverlay({ color: fc || (dark ? '#0c0c0f' : '#eeeef1'), symbolColor: light ? '#0c0c0f' : '#ececf1', height: overlayH }); } catch {}
   }
 }
 

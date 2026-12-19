@@ -92,6 +92,7 @@ const DEFAULT_SETTINGS = {
   // Appearance
   theme: 'dark',                     // 'system' | 'light' | 'dark'
   accent: '#8b7cf6',
+  frameColor: '',                    // own colour of tab bar + toolbar ('' = from the theme)
   toolbar: { media: true, extensions: true, passwords: true, screenshot: false, copyLink: false, downloads: true },
   showHomeButton: false,
   translateTo: 'en',                 // language pages are translated into

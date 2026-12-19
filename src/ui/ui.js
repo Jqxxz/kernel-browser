@@ -39,7 +39,13 @@ function applySettings(s) {
   settings = s;
   const root = document.documentElement;
   const dark = s.theme === 'dark' || (s.theme === 'system' && darkMq.matches);
-  root.dataset.theme = dark ? 'dark' : 'light';
+  // own frame colour: the shades for tabs, address bar and borders are mixed from it, text black or white by brightness
+  const fc = /^#[0-9a-f]{6}$/i.test(s.frameColor || '') ? s.frameColor : '';
+  const n = fc ? parseInt(fc.slice(1), 16) : 0, light = fc && (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) > 150;
+  root.dataset.theme = fc ? (light ? 'light' : 'dark') : dark ? 'dark' : 'light';
+  const mix = (pct) => `color-mix(in srgb, ${fc} ${100 - pct}%, ${light ? '#000' : '#fff'})`;
+  for (const [k, v] of [['--bg', fc], ['--surface', fc], ['--tab-on', fc && mix(14)], ['--omni', fc && mix(8)], ['--omni-hover', fc && mix(12)],
+    ['--field', fc && mix(4)], ['--border', fc && mix(18)]]) v ? root.style.setProperty(k, v) : root.style.removeProperty(k);
   root.dataset.perf = s.performanceMode || 'optimized';
   root.style.setProperty('--accent', s.accent);
   const tb = s.toolbar || {};
