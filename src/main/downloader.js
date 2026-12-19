@@ -69,6 +69,27 @@ class Downloader extends EventEmitter {
     this.items = new Map(); // id -> item
   }
 
+  // finished downloads are kept across restarts (like Chrome); running ones can't continue after a restart
+  persist(file) {
+    this._file = file;
+    let saved = [];
+    try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+    for (const d of Array.isArray(saved) ? saved : []) {
+      if (!d?.id || !['completed', 'failed', 'cancelled'].includes(d.state)) continue;
+      this.items.set(d.id, { ...d, speed: 0, connections: 0, missing: d.state === 'completed' && !!d.savePath && !fs.existsSync(d.savePath) });
+    }
+  }
+  saveHistory(now = false) {
+    if (!this._file) return;
+    clearTimeout(this._saveT);
+    const write = () => {
+      const done = [...this.items.values()].filter(i => ['completed', 'failed', 'cancelled'].includes(i.state))
+        .sort((a, b) => b.started - a.started).slice(0, 200).map(i => { const p = this._public(i); delete p.missing; return p; });
+      try { fs.writeFileSync(this._file + '.tmp', JSON.stringify(done)); fs.renameSync(this._file + '.tmp', this._file); } catch {}
+    };
+    if (now) write(); else this._saveT = setTimeout(write, 1000);
+  }
+
   list() {
     return [...this.items.values()].map(i => this._public(i)).sort((a, b) => b.started - a.started);
   }
@@ -77,7 +98,7 @@ class Downloader extends EventEmitter {
     return {
       id: i.id, url: i.url, filename: i.filename, savePath: i.savePath, total: i.total,
       received: i.received, state: i.state, speed: i.speed, connections: i.connections,
-      started: i.started, error: i.error || '', engine: i.engine,
+      started: i.started, error: i.error || '', engine: i.engine, missing: !!i.missing,
     };
   }
 
@@ -90,6 +111,7 @@ class Downloader extends EventEmitter {
     clearTimeout(i._emitT); i._emitT = null;
     i._lastState = i.state; i._lastEmit = now;
     this.emit('update', this._public(i));
+    if (['completed', 'failed', 'cancelled'].includes(i.state)) this.saveHistory();
   }
   // shown in the downloads panel right away, while Kernel checks the server
   _placeholder(url, filename, total = 0) {
@@ -464,6 +486,7 @@ class Downloader extends EventEmitter {
 
   clearFinished() {
     for (const [id, i] of this.items) if (!['progressing', 'paused'].includes(i.state)) this.items.delete(id);
+    this.saveHistory(true);
   }
 
   hasActive() { return [...this.items.values()].some(i => i.state === 'progressing'); }

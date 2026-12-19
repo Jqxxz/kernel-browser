@@ -1930,6 +1930,7 @@ app.whenReady().then(() => {
   }
   if (/^kern:\/\//.test(store.settings.homePage)) store.setSettings({ homePage: fixScheme(store.settings.homePage) });
   downloader = new Downloader(() => store.settings);
+  downloader.persist(path.join(app.getPath('userData'), 'downloads.json'));
   media = new MediaSniffer(() => store.settings, downloader);
   converter = new Converter(media, () => saveDir());
   adblock = new AdBlock(() => store.settings);
@@ -2021,7 +2022,7 @@ if (process.env.KERN_SELFTEST && !app.isPackaged) {
 }
 
 app.on('before-quit', () => {
-  T('before-quit'); saveState(); store?.flush(); predictor?.flushAll();
+  T('before-quit'); saveState(); store?.flush(); predictor?.flushAll(); downloader?.saveHistory(true);
   // helper programs (yt-dlp downloads, FFmpeg conversions) would keep running on Windows after Kernel is gone
   for (const i of downloader?.items.values() || []) if (i._proc && i.state === 'progressing') downloader.cancel(i.id);
   for (const id of converter?.jobs.keys() || []) converter.cancel(id);

@@ -496,15 +496,15 @@ function renderDownloads() {
       if (d.connections > 1) meta += ` · ${d.connections} connections`;
       if (d.engine === 'yt-dlp') meta += ' · yt-dlp';
     } else if (d.state === 'paused') meta = `Paused · ${fmtBytes(d.received)}${d.total ? ' of ' + fmtBytes(d.total) : ''}`;
-    else if (d.state === 'completed') meta = `${fmtBytes(d.total || d.received)} · Done`;
+    else if (d.state === 'completed') meta = d.missing ? 'File deleted' : `${fmtBytes(d.total || d.received)} · Done`;
     else if (d.state === 'cancelled') meta = 'Cancelled';
     else meta = 'Failed' + (d.error ? ': ' + d.error : '');
     const acts = [];
     if (d.state === 'progressing' && d.engine !== 'yt-dlp') acts.push(['pause', 'Pause']);
     if (d.state === 'paused' || (d.state === 'failed' && d.engine === 'kern' && d.connections > 1)) acts.push(['resume', 'Resume']);
     if (d.state === 'progressing' || d.state === 'paused') acts.push(['cancel', 'Cancel']);
-    if (d.state === 'completed') acts.push(['open', 'Open'], ['show', 'Show in folder']);
-    if (d.state === 'completed' && /\.(mp4|webm|m4v)$/i.test(d.filename || '')) acts.push(['bg', 'Use as background']);
+    if (d.state === 'completed' && !d.missing) acts.push(['open', 'Open'], ['show', 'Show in folder']);
+    if (d.state === 'completed' && !d.missing && /\.(mp4|webm|m4v)$/i.test(d.filename || '')) acts.push(['bg', 'Use as background']);
     el.className = 'dl' + (d.state === 'completed' ? ' done' : '');
     el.innerHTML = `<div class="name" title="${esc(d.savePath || d.url)}">${esc(d.filename)}</div>
       <div class="meta${err ? ' err' : ''}">${esc(meta)}</div>
