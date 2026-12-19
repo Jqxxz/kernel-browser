@@ -1941,7 +1941,20 @@ app.whenReady().then(() => {
   const url = urlFromArgv(process.argv);
   if (url) win.webContents.once('did-finish-load', () => setTimeout(() => createTab(url), 50));
   setTimeout(fixShortcutIcons, 8000);
+  setTimeout(cleanTempFiles, 15000);
 });
+
+// Kernel's own unfinished files (download parts, conversions) from an earlier session can't be continued:
+// remove them from the downloads folder. Only Kernel's own extensions, never other programs' files.
+function cleanTempFiles() {
+  const dir = saveDir();
+  let names = []; try { names = fs.readdirSync(dir); } catch { return; }
+  for (const n of names) {
+    if (!/\.(kerndl|kernconv)$/.test(n)) continue;
+    const f = path.join(dir, n);
+    try { if (Date.now() - fs.statSync(f).mtimeMs > 60000 && ![...downloader.items.values()].some(i => i.savePath && f.startsWith(i.savePath))) fs.unlinkSync(f); } catch {}
+  }
+}
 
 // The logo ships inside the app (resources\Kernel-logo-N.ico, N changes with the logo). Shortcuts that start this
 // Kernel are pointed at it once per logo version: a new file name makes Windows drop its cached old icon.
@@ -1978,6 +1991,9 @@ if (process.env.KERN_SELFTEST && !app.isPackaged) {
 
 app.on('before-quit', () => {
   T('before-quit'); saveState(); store?.flush(); predictor?.flushAll();
+  // helper programs (yt-dlp downloads, FFmpeg conversions) would keep running on Windows after Kernel is gone
+  for (const i of downloader?.items.values() || []) if (i._proc && i.state === 'progressing') downloader.cancel(i.id);
+  for (const id of converter?.jobs.keys() || []) converter.cancel(id);
   // safety net: everything is saved - nothing may keep Kernel alive in the background,
   // otherwise the next start would silently do nothing (only one Kernel can run)
   setTimeout(() => process.exit(0), 4000).unref();

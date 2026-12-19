@@ -38,7 +38,7 @@ class Converter {
     const base = sanitize(path.basename(input).replace(/\.[^.]+$/, '')) || 'converted';
     let out = uniquePath(this.saveDir(), `${base}.${ext}`);
     if (path.resolve(out) === path.resolve(input)) out = uniquePath(this.saveDir(), `${base} (converted).${ext}`);
-    const tmp = out + '.part';
+    const tmp = out + '.kernconv'; // Kernel's own temp name: leftovers are cleaned up on the next start
     const args = ['-hide_banner', '-nostdin', '-y', '-i', input, ...argsFor(br), '-progress', 'pipe:1', '-nostats', '-f', ext === 'm4a' ? 'mp4' : ext === 'opus' ? 'ogg' : ext, tmp];
     return new Promise((resolve, reject) => {
       const p = spawn(ffmpeg, args, { windowsHide: true });
