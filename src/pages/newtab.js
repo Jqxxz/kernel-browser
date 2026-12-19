@@ -505,6 +505,9 @@ const DESIGN_DEFAULTS = { newTabShowClock: true, newTabClock24h: true, newTabClo
   newTabFree: false, newTabWidgets: {}, newTabBackground: '#000000', newTabDailyWp: false };
 $('#design-reset').onclick = () => { if (confirm('Reset to a dark background with just the clock? Your shortcuts and note are kept, only hidden.')) kern.call('set', DESIGN_DEFAULTS); };
 $('#cust-bg').onclick = (e) => { e.stopPropagation(); openDrawer(); };
+// only one section open at a time: less to look at
+for (const d of document.querySelectorAll('#cust details')) d.addEventListener('toggle', () => { if (d.open) for (const o of document.querySelectorAll('#cust details')) if (o !== d) o.open = false; });
+$('#cust-close').onclick = () => { $('#cust').hidden = true; };
 // clock color: white, accent color or an own color
 $('#clock-color').onclick = (e) => { const b = e.target.closest('button'); if (b) kern.call('set', { newTabClockColor: b.dataset.v }); };
 $('#clock-custom').oninput = (e) => kern.call('set', { newTabClockColor: e.target.value });

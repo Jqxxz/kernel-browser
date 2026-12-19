@@ -90,10 +90,23 @@ footer { position: fixed; left: 16px; right: 16px; bottom: 14px; display: flex; 
 .card { color: var(--text); }
 .pop { position: fixed; right: 16px; bottom: 56px; width: 280px; max-height: calc(100vh - 80px); overflow-y: auto; padding: 4px 14px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .pop h3 { margin: 12px 0 4px; font-size: 12px; text-transform: none; color: var(--muted); font-weight: 600; }
-.pop details { border-bottom: 1px solid var(--border); padding: 6px 0 8px; }
-.pop summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 4px 0; list-style: none; display: flex; align-items: center; }
-.pop summary::after { content: "›"; margin-left: auto; color: var(--muted); transition: transform .12s; }
+.pop-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 0 6px; font-size: 14px; }
+/* each section is its own card with a colour marker; the open one is highlighted */
+.pop details { --c: var(--accent); margin: 6px 0; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: rgba(255,255,255,.025); transition: border-color .12s, background-color .12s; }
+.pop details[open] { border-color: color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 7%, transparent); padding-bottom: 10px; }
+.pop summary { cursor: pointer; font-weight: 600; font-size: 13.5px; padding: 10px 0; list-style: none; display: flex; align-items: center; gap: 10px; }
+.pop summary::-webkit-details-marker { display: none; }
+.pop summary::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+.pop summary::after { content: "›"; margin-left: auto; color: var(--muted); font-size: 16px; transition: transform .12s; }
+.pop details[open] summary { color: var(--c); }
 .pop details[open] summary::after { transform: rotate(90deg); }
+.pop summary:hover { color: var(--c); }
+.pop .lbl { margin: 10px 0 3px; font-size: 11.5px; color: var(--muted); }
+.pop .seg2 button.on { background: var(--c, var(--accent)); }
+.linkbtn { display: block; margin: 10px auto 4px; border: 0; background: none; color: var(--muted); font-size: 12.5px; cursor: pointer; text-decoration: underline; }
+.linkbtn:hover { color: var(--text); }
+#imports .btn, #tiles-reset { width: 100%; margin-top: 6px; }
 .pop .range .val { width: 34px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .fontrow, .pop .row2 { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 4px 0; }
 .fontbtn { flex: 1; height: 30px; border: 1px solid var(--border); border-radius: 7px; background: var(--field); color: var(--text); cursor: pointer;
