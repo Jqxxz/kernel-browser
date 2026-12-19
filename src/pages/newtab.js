@@ -140,18 +140,48 @@ async function renderGallery(more = false) {
     note.textContent = 'Wallhaven is not reachable right now.';
   }
 }
-// moving backgrounds: open DesktopHut (download a wallpaper there as usual), or pick a video on this computer
+// moving backgrounds: the categories above open DesktopHut (a downloaded wallpaper applies itself);
+// the grid is your own collection of live wallpapers, like the image gallery
 async function renderLive(g) {
-  g.innerHTML = `<div class="live-pane">
-    <p>Pick a category above or open <b>DesktopHut</b>, then download a wallpaper there – Kernel sets it as your background automatically.</p>
-    <button class="btn sm primary" id="live-dh">Open DesktopHut</button>
-    <p class="muted small">Or any MP4 / WebM video on this computer:</p>
-    <button class="btn sm" id="live-own">Own video …</button>
-    ${S.newTabBackground === 'live' ? `<p class="muted small">Now: ${esc((S.newTabLive?.id || '').replace(/\.[a-z0-9]+$/i, ''))}</p><button class="btn sm" id="live-off">Stop live wallpaper</button>` : ''}
-  </div>`;
-  g.querySelector('#live-dh').onclick = () => kern.call('live-open', cat);
-  g.querySelector('#live-own').onclick = () => kern.call('pick-live-video');
-  const off = g.querySelector('#live-off'); if (off) off.onclick = () => kern.call('set', { newTabBackground: '#000000' });
+  const seq = whSeq;
+  const lib = await kern.call('live-library').catch(() => []);
+  if (seq !== whSeq) return;
+  g.innerHTML = '';
+  const tile = (cls, html, onclick) => { const b = document.createElement('button'); b.className = 'wp ' + cls; b.innerHTML = html; b.onclick = onclick; g.appendChild(b); return b; };
+  tile('add', '<b>+</b><span>Own video …</span>', () => kern.call('pick-live-video').then(() => renderGallery()));
+  tile('add', '<b>↗</b><span>More on DesktopHut</span>', () => kern.call('live-open', 'All'));
+  for (const it of lib) {
+    const name = it.id.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ');
+    const b = tile('', `<i class="play">▶</i><i class="del" title="Remove">✕</i><span></span>`, (e) => {
+      if (e.target.closest('.del')) { if (confirm('Remove this live wallpaper?')) kern.call('live-delete', it.id).then(() => renderGallery()); return; }
+      kern.call('live-use', it.id);
+    });
+    b.dataset.live = it.id; b.title = name;
+    b.querySelector('span').textContent = name;
+    if (it.thumb) b.style.backgroundImage = `url("kernel://newtab/livethumb?id=${encodeURIComponent(it.id)}&t=${Math.round(it.t)}")`;
+    else makeThumb(it.id, b);
+  }
+  if (!lib.length) { const p = document.createElement('p'); p.className = 'gal-note'; p.textContent = 'Pick a category above, download a wallpaper on DesktopHut, and it appears here.'; g.appendChild(p); }
+  markSelected();
+}
+// preview picture: a frame from the first second of the video, made once and saved
+const thumbQueue = [];
+function makeThumb(id, tileEl) { thumbQueue.push({ id, tileEl }); if (thumbQueue.length === 1) nextThumb(); }
+function nextThumb() {
+  const job = thumbQueue[0]; if (!job) return;
+  const v = document.createElement('video'); v.muted = true; v.preload = 'auto';
+  const done = () => { v.removeAttribute('src'); v.load(); thumbQueue.shift(); nextThumb(); };
+  v.onloadeddata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 3); };
+  v.onseeked = () => {
+    const c = document.createElement('canvas'); c.width = 480; c.height = Math.round(480 * (v.videoHeight / v.videoWidth || 9 / 16));
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', 0.8);
+    job.tileEl.style.backgroundImage = `url("${url}")`;
+    kern.call('live-thumb', job.id, url);
+    done();
+  };
+  v.onerror = done;
+  v.src = 'kernel://newtab/live?id=' + encodeURIComponent(job.id);
 }
 const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // start as soon as there is a picture (autoplay alone isn't always enough)

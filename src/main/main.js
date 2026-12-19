@@ -891,9 +891,11 @@ function setupProtocol() {
 function kernelHandler(req) {
   {
     const u = new URL(req.url);
-    if (u.hostname === 'newtab' && u.pathname === '/live') {
-      const f = fs.readdirSync(app.getPath('userData')).find(n => /^newtab-live\.(webm|mp4|ogv)$/.test(n));
-      return f ? net.fetch(pathToFileURL(path.join(app.getPath('userData'), f)).toString(), { headers: req.headers }) : new Response('', { status: 404 });
+    if (u.hostname === 'newtab' && (u.pathname === '/live' || u.pathname === '/livethumb')) {
+      let f = liveFile(u.searchParams.get('id') || S().newTabLive?.id);
+      if (!f && u.pathname === '/live') { const old = fs.readdirSync(app.getPath('userData')).find(n => /^newtab-live\.(webm|mp4|ogv)$/.test(n)); if (old) f = path.join(app.getPath('userData'), old); }
+      if (f && u.pathname === '/livethumb') f += '.jpg';
+      return f && fs.existsSync(f) ? net.fetch(pathToFileURL(f).toString(), { headers: req.headers }) : new Response('', { status: 404 });
     }
     if (u.hostname === 'newtab' && u.pathname === '/bg') {
       const bg = fs.readdirSync(app.getPath('userData')).find(f => /^newtab-bg\./.test(f));
@@ -1457,6 +1459,19 @@ function setupIpc() {
       case 'wallhaven-cats': return Object.keys(WH_CATS);
       case 'live-sites': return Object.keys(LIVE_SITES);
       case 'live-open': { const c = LIVE_SITES[a[0]]; createTab('https://www.desktophut.com/' + (c ? 'category/' + c : '')); return; }
+      case 'live-library': return liveLibrary();
+      case 'live-use': if (liveFile(a[0])) useLive(path.basename(a[0])); return;
+      case 'live-delete': {
+        const f = liveFile(a[0]); if (!f) return;
+        fs.rmSync(f, { force: true }); fs.rmSync(f + '.jpg', { force: true });
+        if (S().newTabLive?.id === path.basename(f)) { store.setSettings({ newTabBackground: '#000000' }); broadcastSettings(); }
+        return true;
+      }
+      case 'live-thumb': { // preview picture made by the page from the first second of the video
+        const f = liveFile(a[0]), m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(a[1] || ''));
+        if (f && m && m[1].length < 2e6) fs.writeFileSync(f + '.jpg', Buffer.from(m[1], 'base64'));
+        return;
+      }
       case 'pick-live-video': {
         const r = await dialog.showOpenDialog(win, { properties: ['openFile'], defaultPath: saveDir(), filters: [{ name: 'Videos', extensions: ['mp4', 'webm', 'm4v'] }] });
         if (r.canceled || !r.filePaths[0]) return false;
@@ -1721,17 +1736,36 @@ async function wallhavenSearch(cat, query, page = 1) {
 const LIVE_SITES = { All: '', Cars: 'cars-motorcycles-live-wallpapers', Landscape: 'landscape-live-wallpapers', Nature: 'nature-live-wallpapers',
   Games: 'games-live-wallpapers', 'Sci-fi': 'sci-fi-fantasy-live-wallpapers', World: 'world-live-wallpapers', Abstract: 'abstract-live-wallpapers',
   'Movies & TV': 'movies-and-tv-live-wallpapers', Anime: 'anime-live-wallpapers', '4K remastered': 'remastered-4k-wallpapers', Lofi: 'Lofi' };
+// collection: every video ever set stays in userData/live and can be picked again in the gallery
+const liveDir = () => { const d = path.join(app.getPath('userData'), 'live'); fs.mkdirSync(d, { recursive: true }); return d; };
+// name from the page -> a file inside the collection (never outside it)
+function liveFile(id) { const n = path.basename(String(id || '')); const f = path.join(liveDir(), n); return n && /\.(mp4|webm|m4v)$/i.test(n) && fs.existsSync(f) ? f : ''; }
+function useLive(id) {
+  store.setSettings({ newTabBackground: 'live', newTabLive: { id }, newTabBgStamp: Date.now() });
+  broadcastSettings();
+}
 async function setLiveFile(file) {
   file = String(file || '');
   if (!/\.(mp4|webm|m4v)$/i.test(file) || !fs.existsSync(file)) throw new Error('Only MP4 or WebM videos work as a background');
-  const ud = app.getPath('userData'), ext = path.extname(file).toLowerCase().replace('.m4v', '.mp4');
-  const tmp = path.join(ud, 'newtab-live.part');
-  await fs.promises.copyFile(file, tmp);
-  for (const f of fs.readdirSync(ud)) if (/^newtab-live\.(webm|mp4|ogv)$/.test(f)) fs.unlinkSync(path.join(ud, f));
-  fs.renameSync(tmp, path.join(ud, 'newtab-live' + ext));
-  store.setSettings({ newTabBackground: 'live', newTabLive: { id: path.basename(file).slice(0, 200) }, newTabBgStamp: Date.now() });
-  broadcastSettings();
+  const out = uniquePath(liveDir(), sanitize(path.basename(file)).replace(/\.m4v$/i, '.mp4'));
+  await fs.promises.copyFile(file, out + '.part');
+  fs.renameSync(out + '.part', out);
+  useLive(path.basename(out));
   return true;
+}
+// older versions kept one video as userData/newtab-live.*: moved into the collection at startup, under its own name
+function migrateLive() {
+  const ud = app.getPath('userData');
+  for (const f of fs.readdirSync(ud)) if (/^newtab-live\.(webm|mp4|ogv)$/.test(f)) {
+    const name = sanitize(S().newTabLive?.id || 'Wallpaper' + path.extname(f));
+    const to = uniquePath(liveDir(), /\.(mp4|webm)$/i.test(name) ? name : name + path.extname(f));
+    try { fs.renameSync(path.join(ud, f), to); if (S().newTabBackground === 'live') store.setSettings({ newTabLive: { id: path.basename(to) } }); } catch {}
+  }
+}
+function liveLibrary() {
+  return fs.readdirSync(liveDir()).filter(n => /\.(mp4|webm|m4v)$/i.test(n))
+    .map(n => { const st = fs.statSync(path.join(liveDir(), n)); return { id: n, size: st.size, t: st.mtimeMs, thumb: fs.existsSync(path.join(liveDir(), n + '.jpg')) }; })
+    .sort((a, b) => b.t - a.t);
 }
 
 async function setWallpaper(w) {
@@ -1933,6 +1967,7 @@ app.whenReady().then(() => {
   downloader.persist(path.join(app.getPath('userData'), 'downloads.json'));
   media = new MediaSniffer(() => store.settings, downloader);
   converter = new Converter(media, () => saveDir());
+  try { migrateLive(); } catch {}
   adblock = new AdBlock(() => store.settings);
   downloader.beforeFetch = (url) => adblock.exempt(url); // Kernel's own downloads are never blocked
   adblock.onCount(sendTabsSoon);
