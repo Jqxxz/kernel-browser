@@ -1,6 +1,9 @@
 // New tab: clock, own shortcuts, background gallery
 const $ = (s) => document.querySelector(s);
 let S = {};
+// widget positions: defined first, settings may be applied before the end of this file has run
+const WDEF = { clock: { x: 50, y: 24, s: 1 }, search: { x: 50, y: 42, s: 1 }, sites: { x: 50, y: 62, s: 1 }, note: { x: 50, y: 88, s: 1 } };
+let wposLive = null, arranging = false;
 let tiles = [];       // [{id,title,url}]
 let favicons = {};
 let editing = null;
@@ -140,7 +143,7 @@ async function renderGallery(more = false) {
 // moving backgrounds: open DesktopHut (download a wallpaper there as usual), or pick a video on this computer
 async function renderLive(g) {
   g.innerHTML = `<div class="live-pane">
-    <p>Get live wallpapers from <b>DesktopHut</b>: pick one, download it there, then click <b>Use as background</b> in Kernel's downloads.</p>
+    <p>Pick a category above or open <b>DesktopHut</b>, then download a wallpaper there – Kernel sets it as your background automatically.</p>
     <button class="btn sm primary" id="live-dh">Open DesktopHut</button>
     <p class="muted small">Or any MP4 / WebM video on this computer:</p>
     <button class="btn sm" id="live-own">Own video …</button>
@@ -503,8 +506,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !$
 // ---------------- Movable widgets ----------------
 // Each widget (clock, search box, shortcuts, note) can be dragged anywhere and scaled with the mouse wheel.
 // Positions are the widget centre in % of the window, so they fit any window size.
-var WDEF = { clock: { x: 50, y: 24, s: 1 }, search: { x: 50, y: 42, s: 1 }, sites: { x: 50, y: 62, s: 1 }, note: { x: 50, y: 88, s: 1 } };
-var wposLive = null, arranging = false; // var: applyDesign() may run before this line
 function wpos(k) { const all = wposLive || S.newTabWidgets || {}; return { ...WDEF[k], ...(all[k] || {}) }; }
 function place(el, p) { el.style.left = p.x + '%'; el.style.top = p.y + '%'; el.style.transform = `translate(-50%, -50%) scale(${p.s})`; }
 function startArrange() {

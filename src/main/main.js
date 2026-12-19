@@ -1940,7 +1940,14 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = S().theme;
 
   downloader.on('update', d => sendUi('download', d));
-  downloader.on('completed', d => sendUi('toast', { text: `Download complete: ${d.filename}`, action: 'Show in folder', path: d.savePath }));
+  downloader.on('completed', d => {
+    // a video from DesktopHut is a live wallpaper: becomes the new tab background right away
+    if (/\.(mp4|webm|m4v)$/i.test(d.savePath || '') && /(^|\.)desktophut\.com$/i.test(Store.hostOf(d.url))) {
+      setLiveFile(d.savePath).then(() => { sendUi('toast', { text: 'Live wallpaper set: ' + d.filename, ms: 4000 }); createTab(S().homePage); }).catch(() => {});
+      return;
+    }
+    sendUi('toast', { text: `Download complete: ${d.filename}`, action: 'Show in folder', path: d.savePath });
+  });
   media.onChange(wcId => { const a = activeTab(); if (a?.wc?.id === wcId) { sendTabs(); sendUi('media-changed'); } });
   nativeTheme.on('updated', applyTheme);
 
