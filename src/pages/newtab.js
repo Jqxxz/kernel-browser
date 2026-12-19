@@ -43,8 +43,6 @@ function applyBg() {
   // blur: scaled up a bit so the blurred edges stay outside the window
   const blur = image ? Number(S.newTabBlur) || 0 : 0;
   bg.style.filter = blur ? `blur(${blur}px)` : ''; bg.style.inset = blur ? `-${blur * 2}px` : '';
-  $('#credit').textContent = live ? (S.newTabLive?.id || '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').slice(0, 70)
-    : v === 'image' && S.newTabWallpaper ? 'Image: wallhaven.cc/w/' + S.newTabWallpaper : '';
   $('#dim-range').value = S.newTabDim ?? 25; $('#dim-val').textContent = (S.newTabDim ?? 25) + ' %';
   markSelected();
 }
