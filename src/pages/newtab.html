@@ -51,7 +51,7 @@
 
   <!-- customize -->
   <div id="cust" class="pop card" hidden>
-    <div class="pop-head"><b>Customize new tab</b><button class="x" id="cust-close" title="Close">✕</button></div>
+    <div class="pop-head"><b>Customize</b><button class="x" id="cust-close" title="Close">✕</button></div>
     <details open style="--c:#8b7cf6"><summary>Clock</summary>
       <label class="chk"><input type="checkbox" data-set="newTabShowClock"> Show clock</label>
       <div class="opts" data-need="newTabShowClock">
@@ -123,6 +123,27 @@
       <div class="order" id="order"></div>
       <label class="chk"><input type="checkbox" data-set="newTabShowNote"> Note</label>
       <label class="chk"><input type="checkbox" data-set="newTabMinimal"> Minimal (hide the Background button)</label>
+    </details>
+    <details style="--c:#6fa8ff"><summary>Browser</summary>
+      <p class="lbl">Theme</p>
+      <div class="seg2" data-set="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button><button data-v="system">System</button></div>
+      <div class="row2">Accent color <span class="grow"></span><input type="color" data-set="accent"></div>
+      <p class="lbl">Tabs</p>
+      <div class="seg2" data-set="tabsPosition"><button data-v="top">Top</button><button data-v="left">Left</button><button data-v="right">Right</button></div>
+      <p class="lbl">Toolbar</p>
+      <div class="seg2" data-set="toolbarPosition"><button data-v="top">Top</button><button data-v="bottom">Bottom</button></div>
+      <p class="lbl">Size</p>
+      <div class="seg2" data-set="density"><button data-v="normal">Normal</button><button data-v="compact">Compact</button></div>
+      <p class="lbl">Show</p>
+      <label class="chk"><input type="checkbox" data-set="showBookmarksBar"> Bookmarks bar</label>
+      <label class="chk"><input type="checkbox" data-set="showHomeButton"> Home button</label>
+      <label class="chk"><input type="checkbox" data-set="toolbar.media"> Video downloader</label>
+      <label class="chk"><input type="checkbox" data-set="toolbar.extensions"> Extensions</label>
+      <label class="chk"><input type="checkbox" data-set="toolbar.passwords"> Passwords</label>
+      <label class="chk"><input type="checkbox" data-set="toolbar.screenshot"> Screenshot</label>
+      <label class="chk"><input type="checkbox" data-set="toolbar.copyLink"> Copy link</label>
+      <label class="chk"><input type="checkbox" data-set="toolbar.downloads"> Downloads</label>
+      <button class="btn sm" id="arrange-toolbar" style="width:100%;margin-top:8px">Arrange toolbar buttons …</button>
     </details>
     <details style="--c:#d98c5f"><summary>Background</summary>
       <label class="range">Darken <input type="range" data-set="newTabDim" min="0" max="80" step="5"><span class="val"></span></label>

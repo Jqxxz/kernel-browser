@@ -376,17 +376,21 @@ document.addEventListener('mousedown', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDialog(); $('#cust').hidden = true; $('#menu').hidden = true; $('#drawer').hidden = true; } });
 // every option in the customize popup: data-set="<setting>" (checkbox, buttons, text, slider)
+// "toolbar.media" style keys (browser toolbar buttons) are one value inside an object setting
+const setKey = (k, v) => { const [a, b] = k.split('.'); kern.call('set', b ? { [a]: { [b]: v } } : { [k]: v }); };
+const getKey = (k) => k.split('.').reduce((o, p) => o?.[p], S);
 for (const el of document.querySelectorAll('#cust [data-set]')) {
   const k = el.dataset.set;
-  if (el.classList.contains('seg2')) el.onclick = (e) => { const b = e.target.closest('button'); if (b) kern.call('set', { [k]: b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v }); };
-  else if (el.type === 'checkbox') el.onchange = () => kern.call('set', { [k]: el.checked });
-  else if (el.type === 'range') el.oninput = () => { const v = Number(el.value); if (el.nextElementSibling?.classList.contains('val')) el.nextElementSibling.textContent = rangeText(k, v); kern.call('set', { [k]: v }); };
-  else if (el.type === 'color') el.oninput = () => kern.call('set', { [k]: el.value });
-  else el.onchange = () => kern.call('set', { [k]: el.value.trim() });
+  if (el.classList.contains('seg2')) el.onclick = (e) => { const b = e.target.closest('button'); if (b) setKey(k, b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v); };
+  else if (el.type === 'checkbox') el.onchange = () => setKey(k, el.checked);
+  else if (el.type === 'range') el.oninput = () => { const v = Number(el.value); if (el.nextElementSibling?.classList.contains('val')) el.nextElementSibling.textContent = rangeText(k, v); setKey(k, v); };
+  else if (el.type === 'color') el.oninput = () => setKey(k, el.value);
+  else el.onchange = () => setKey(k, el.value.trim());
 }
+$('#arrange-toolbar').onclick = () => { $('#cust').hidden = true; kern.call('customize-toolbar'); };
 function renderCust() {
   for (const el of document.querySelectorAll('#cust [data-set]')) {
-    const k = el.dataset.set, v = S[k];
+    const k = el.dataset.set, v = getKey(k);
     if (el.classList.contains('seg2')) el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v)));
     else if (el.type === 'checkbox') el.checked = !!v;
     else if (document.activeElement !== el) el.value = v ?? '';
