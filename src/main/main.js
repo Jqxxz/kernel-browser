@@ -1457,8 +1457,9 @@ function setupIpc() {
       case 'set-wallpaper': return setWallpaper(a[0]);
       case 'wallhaven': return wallhavenSearch(a[0], a[1], a[2]);
       case 'wallhaven-cats': return Object.keys(WH_CATS);
-      case 'live-sites': return Object.keys(LIVE_SITES);
-      case 'live-open': { const c = LIVE_SITES[a[0]]; createTab('https://www.desktophut.com/' + (c ? 'category/' + c : '')); return; }
+      case 'live-sites': return [...Object.keys(LIVE_SITES), 'My wallpapers'];
+      case 'live-list': return dhList(a[0], a[1], a[2]);
+      case 'live-open': { const u = String(a[0] || ''); createTab(/^https:\/\/www\.desktophut\.com\/[a-z0-9-]+$/.test(u) ? u : 'https://www.desktophut.com/'); return; }
       case 'live-library': return liveLibrary();
       case 'live-use': if (liveFile(a[0])) useLive(path.basename(a[0])); return;
       case 'live-delete': {
@@ -1733,9 +1734,32 @@ async function wallhavenSearch(cat, query, page = 1) {
 // ---------------- Live wallpapers (moving backgrounds) ----------------
 // Any video on this computer becomes the new tab background (e.g. a wallpaper downloaded from DesktopHut).
 // Copied into Kernel's folder, so it stays even if the download is deleted.
-const LIVE_SITES = { All: '', Cars: 'cars-motorcycles-live-wallpapers', Landscape: 'landscape-live-wallpapers', Nature: 'nature-live-wallpapers',
-  Games: 'games-live-wallpapers', 'Sci-fi': 'sci-fi-fantasy-live-wallpapers', World: 'world-live-wallpapers', Abstract: 'abstract-live-wallpapers',
-  'Movies & TV': 'movies-and-tv-live-wallpapers', Anime: 'anime-live-wallpapers', '4K remastered': 'remastered-4k-wallpapers', Lofi: 'Lofi' };
+// DesktopHut listing pages, shown as a gallery like wallhaven. Kernel only reads the public list pages
+// (allowed by their robots.txt), one page when you scroll there; a click opens the wallpaper on their site,
+// where it is downloaded as usual (their terms forbid automated downloading past the site).
+const LIVE_SITES = { Popular: 'popular-live-wallpapers', Featured: 'featured-live-wallpapers', Cars: 'category/cars-motorcycles-live-wallpapers',
+  Landscape: 'category/landscape-live-wallpapers', Nature: 'category/nature-live-wallpapers', Games: 'category/games-live-wallpapers',
+  'Sci-fi': 'category/sci-fi-fantasy-live-wallpapers', World: 'category/world-live-wallpapers', Abstract: 'category/abstract-live-wallpapers',
+  'Movies & TV': 'category/movies-and-tv-live-wallpapers', Anime: 'category/anime-live-wallpapers', '4K': 'category/remastered-4k-wallpapers',
+  Lofi: 'category/Lofi', Space: 'search/space' };
+const dhCache = new Map();
+async function dhList(cat, query, page = 1) {
+  const p = Math.max(1, Math.min(200, Number(page) || 1));
+  const q = String(query || '').trim().replace(/[^\p{L}\p{N} -]/gu, '').slice(0, 60);
+  const url = `https://www.desktophut.com/${q ? 'search/' + encodeURIComponent(q.replace(/ +/g, '-')) : LIVE_SITES[cat] || LIVE_SITES.Popular}?page=${p}`;
+  const hit = dhCache.get(url); if (hit && Date.now() - hit.t < 600000) return hit.v;
+  adblock.exempt(url);
+  const res = await session.defaultSession.fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const html = await res.text();
+  const items = [], dec = (t) => t.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  const re = /<a href="(\/[a-z0-9-]+)" class="wallpaper-card" title="([^"]+)"[\s\S]*?<img src="(https:\/\/www\.desktophut\.com\/images\/[^"]+)"/g;
+  for (let m; (m = re.exec(html));) items.push({ url: 'https://www.desktophut.com' + m[1], title: dec(m[2]).replace(/\s+—\s+animated wallpaper$/i, ''), thumb: m[3] });
+  const v = { items, more: html.includes(`?page=${p + 1}`) };
+  dhCache.set(url, { t: Date.now(), v });
+  if (dhCache.size > 100) dhCache.delete(dhCache.keys().next().value);
+  return v;
+}
 // collection: every video ever set stays in userData/live and can be picked again in the gallery
 const liveDir = () => { const d = path.join(app.getPath('userData'), 'live'); fs.mkdirSync(d, { recursive: true }); return d; };
 // name from the page -> a file inside the collection (never outside it)

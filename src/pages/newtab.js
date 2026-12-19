@@ -64,8 +64,9 @@ $('#drawer-tabs').onclick = (e) => {
   const b = e.target.closest('button'); if (!b || b.dataset.m === galleryMode) return;
   galleryMode = b.dataset.m;
   $('#drawer-tabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-  $('#wh-search').hidden = galleryMode === 'live';
-  cat = galleryMode === 'live' ? 'All' : 'Popular'; whQuery = '';
+  $('#wh-q').placeholder = galleryMode === 'live' ? 'Search live wallpapers, e.g. porsche, rain, anime …' : 'Search images, e.g. porsche, ocean, bleach …';
+  cat = 'Popular'; whQuery = '';
+  $('#gal-src').textContent = galleryMode === 'live' ? 'Live wallpapers: desktophut.com' : 'Images: wallhaven.cc';
   renderCats(); renderGallery();
 };
 async function renderCats() {
@@ -76,7 +77,7 @@ async function renderCats() {
     const b = document.createElement('button');
     b.textContent = c; b.classList.toggle('on', !whQuery && c === cat);
     // live: a category opens that DesktopHut category in a new tab
-    b.onclick = () => { if (galleryMode === 'live') { kern.call('live-open', c); return; } cat = c; whQuery = ''; $('#wh-q').value = ''; renderCats(); renderGallery(); };
+    b.onclick = () => { cat = c; whQuery = ''; $('#wh-q').value = ''; renderCats(); renderGallery(); };
     box.appendChild(b);
   }
 }
@@ -100,7 +101,7 @@ async function renderGallery(more = false) {
   const seq = ++whSeq;
   if (!more) { g.innerHTML = ''; g.scrollTop = 0; whPage = 1; }
   g.querySelector('.more-btn')?.remove();
-  if (galleryMode === 'live') return renderLive(g);
+  if (galleryMode === 'live') return !whQuery && cat === 'My wallpapers' ? renderLive(g) : renderDesktopHut(g, seq, more);
   if (!whQuery && cat === 'Colors') {
     for (const [name, c] of WP_COLORS) {
       const b = document.createElement('button');
@@ -149,7 +150,7 @@ async function renderLive(g) {
   g.innerHTML = '';
   const tile = (cls, html, onclick) => { const b = document.createElement('button'); b.className = 'wp ' + cls; b.innerHTML = html; b.onclick = onclick; g.appendChild(b); return b; };
   tile('add', '<b>+</b><span>Own video …</span>', () => kern.call('pick-live-video').then(() => renderGallery()));
-  tile('add', '<b>↗</b><span>More on DesktopHut</span>', () => kern.call('live-open', 'All'));
+  tile('add', '<b>↗</b><span>More on DesktopHut</span>', () => kern.call('live-open'));
   for (const it of lib) {
     const name = it.id.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ');
     const b = tile('', `<i class="play">▶</i><i class="del" title="Remove">✕</i><span></span>`, (e) => {
@@ -161,8 +162,39 @@ async function renderLive(g) {
     if (it.thumb) b.style.backgroundImage = `url("kernel://newtab/livethumb?id=${encodeURIComponent(it.id)}&t=${Math.round(it.t)}")`;
     else makeThumb(it.id, b);
   }
-  if (!lib.length) { const p = document.createElement('p'); p.className = 'gal-note'; p.textContent = 'Pick a category above, download a wallpaper on DesktopHut, and it appears here.'; g.appendChild(p); }
+  if (!lib.length) { const p = document.createElement('p'); p.className = 'gal-note'; p.textContent = 'Wallpapers you download from DesktopHut appear here.'; g.appendChild(p); }
   markSelected();
+}
+// DesktopHut wallpapers, page by page like wallhaven; a click opens the wallpaper on their site,
+// download it there and Kernel sets it as background by itself
+let dhPage = 1;
+async function renderDesktopHut(g, seq, more) {
+  if (!more) dhPage = 1;
+  const note = document.createElement('p'); note.className = 'gal-note'; note.textContent = 'Loading …'; g.appendChild(note);
+  try {
+    const r = await kern.call('live-list', cat, whQuery, dhPage);
+    if (seq !== whSeq) return;
+    note.remove();
+    if (!r.items.length && !more) { note.textContent = 'Nothing found.'; g.appendChild(note); return; }
+    for (const it of r.items) {
+      const b = document.createElement('button');
+      b.className = 'wp'; b.title = it.title + '\nOpens on DesktopHut – download it there and it becomes your background';
+      b.style.backgroundImage = `url("${it.thumb}")`;
+      b.innerHTML = '<i class="play">▶</i><span></span>';
+      b.querySelector('span').textContent = it.title;
+      b.onclick = () => kern.call('live-open', it.url);
+      g.appendChild(b);
+    }
+    if (r.more) {
+      const m = document.createElement('button');
+      m.className = 'btn sm more-btn'; m.textContent = 'Load more';
+      m.onclick = () => { dhPage++; renderGallery(true); };
+      g.appendChild(m);
+    }
+  } catch {
+    if (seq !== whSeq) return;
+    note.textContent = 'DesktopHut is not reachable right now.';
+  }
 }
 // preview picture: a frame from the first second of the video, made once and saved
 const thumbQueue = [];
