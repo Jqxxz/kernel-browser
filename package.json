@@ -1,7 +1,7 @@
 {
   "name": "kernel-browser",
   "productName": "Kernel",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Kernel – a clean, fast Chromium-based browser",
   "main": "src/main/main.js",
   "scripts": {

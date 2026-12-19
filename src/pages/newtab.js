@@ -32,7 +32,7 @@ function applyBg() {
   const v = S.newTabBackground || '#000000';
   const bg = $('#bg');
   const live = v === 'live', image = v === 'image' || live;
-  bg.style.backgroundImage = v === 'image' ? `url("kernel://newtab/bg?${S.newTabBgStamp || ''}")` : live && S.newTabLive?.thumb ? `url("${S.newTabLive.thumb}")` : 'none';
+  bg.style.backgroundImage = v === 'image' ? `url("kernel://newtab/bg?${S.newTabBgStamp || ''}")` : 'none';
   bg.style.backgroundColor = image ? '#000' : v;
   const vid = $('#bgvid'), want = live ? `kernel://newtab/live?${S.newTabBgStamp || ''}` : '';
   if (vid.dataset.src !== want) { vid.dataset.src = want; if (want) { vid.src = want; vid.hidden = false; if (!document.hidden) vid.play().catch(() => {}); } else { vid.pause(); vid.removeAttribute('src'); vid.load(); vid.hidden = true; } }
@@ -40,7 +40,7 @@ function applyBg() {
   // blur: scaled up a bit so the blurred edges stay outside the window
   const blur = image ? Number(S.newTabBlur) || 0 : 0;
   bg.style.filter = blur ? `blur(${blur}px)` : ''; bg.style.inset = blur ? `-${blur * 2}px` : '';
-  $('#credit').textContent = live ? 'Video: Wikimedia Commons · ' + (S.newTabLive?.id || '').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' ').slice(0, 70)
+  $('#credit').textContent = live ? (S.newTabLive?.id || '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').slice(0, 70)
     : v === 'image' && S.newTabWallpaper ? 'Image: wallhaven.cc/w/' + S.newTabWallpaper : '';
   $('#dim-range').value = S.newTabDim ?? 25; $('#dim-val').textContent = (S.newTabDim ?? 25) + ' %';
   markSelected();
@@ -56,23 +56,24 @@ function markSelected() {
 }
 // ---------- Gallery (wallhaven.cc) ----------
 let whCats = [], whPage = 1, whLast = 1, whQuery = '', whSeq = 0;
-let galleryMode = 'images', liveCats = [], liveCont = '';
+let galleryMode = 'images', liveCats = [];
 $('#drawer-tabs').onclick = (e) => {
   const b = e.target.closest('button'); if (!b || b.dataset.m === galleryMode) return;
   galleryMode = b.dataset.m;
   $('#drawer-tabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   $('#wh-search').hidden = galleryMode === 'live';
-  cat = galleryMode === 'live' ? 'Best' : 'Popular'; whQuery = '';
+  cat = galleryMode === 'live' ? 'All' : 'Popular'; whQuery = '';
   renderCats(); renderGallery();
 };
 async function renderCats() {
-  if (galleryMode === 'live' && !liveCats.length) liveCats = await kern.call('live-cats').catch(() => []);
+  if (galleryMode === 'live' && !liveCats.length) liveCats = await kern.call('live-sites').catch(() => []);
   if (!whCats.length) whCats = await kern.call('wallhaven-cats').catch(() => []);
   const box = $('#cats'); box.innerHTML = '';
   for (const c of galleryMode === 'live' ? liveCats : [...whCats, 'Colors']) {
     const b = document.createElement('button');
     b.textContent = c; b.classList.toggle('on', !whQuery && c === cat);
-    b.onclick = () => { cat = c; whQuery = ''; $('#wh-q').value = ''; renderCats(); renderGallery(); };
+    // live: a category opens that DesktopHut category in a new tab
+    b.onclick = () => { if (galleryMode === 'live') { kern.call('live-open', c); return; } cat = c; whQuery = ''; $('#wh-q').value = ''; renderCats(); renderGallery(); };
     box.appendChild(b);
   }
 }
@@ -94,9 +95,9 @@ function wpButton(it) {
 async function renderGallery(more = false) {
   const g = $('#gallery');
   const seq = ++whSeq;
-  if (!more) { g.innerHTML = ''; g.scrollTop = 0; whPage = 1; liveCont = ''; }
+  if (!more) { g.innerHTML = ''; g.scrollTop = 0; whPage = 1; }
   g.querySelector('.more-btn')?.remove();
-  if (galleryMode === 'live') return renderLive(g, seq, more);
+  if (galleryMode === 'live') return renderLive(g);
   if (!whQuery && cat === 'Colors') {
     for (const [name, c] of WP_COLORS) {
       const b = document.createElement('button');
@@ -136,45 +137,22 @@ async function renderGallery(more = false) {
     note.textContent = 'Wallhaven is not reachable right now.';
   }
 }
-// moving backgrounds: thumbnails with length; click downloads the video once (with progress)
-async function renderLive(g, seq, more) {
-  const note = document.createElement('p'); note.className = 'gal-note'; note.textContent = 'Loading …';
-  g.appendChild(note);
-  try {
-    const r = await kern.call('live', cat, more ? liveCont : '');
-    if (seq !== whSeq) return;
-    note.remove();
-    liveCont = r.cont;
-    if (!r.items.length && !more) { note.textContent = 'No videos in this category right now.'; g.appendChild(note); }
-    for (const it of r.items) {
-      const b = document.createElement('button');
-      b.className = 'wp'; b.dataset.live = it.id; b.title = it.id.replace(/_/g, ' ');
-      b.style.backgroundImage = it.thumb ? `url("${it.thumb}")` : '';
-      b.innerHTML = `<i class="play">▶</i><i class="dur">${Math.floor(it.dur / 60)}:${String(it.dur % 60).padStart(2, '0')}</i><span></span>`;
-      b.querySelector('span').textContent = it.id.replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' ');
-      b.onclick = async () => {
-        if (b.classList.contains('loading')) return;
-        b.classList.add('loading'); liveBtn = b;
-        try { await kern.call('set-live', it); }
-        catch { b.querySelector('span').textContent = 'Download failed'; }
-        b.classList.remove('loading'); liveBtn = null;
-      };
-      g.appendChild(b);
-    }
-    if (liveCont) {
-      const m = document.createElement('button');
-      m.className = 'btn sm more-btn'; m.textContent = 'Load more';
-      m.onclick = () => renderGallery(true);
-      g.appendChild(m);
-    }
-    markSelected();
-  } catch {
-    if (seq !== whSeq) return;
-    note.textContent = 'Wikimedia Commons is not reachable right now.';
-  }
+// moving backgrounds: open DesktopHut (download a wallpaper there as usual), or pick a video on this computer
+async function renderLive(g) {
+  g.innerHTML = `<div class="live-pane">
+    <p>Get live wallpapers from <b>DesktopHut</b>: pick one, download it there, then click <b>Use as background</b> in Kernel's downloads.</p>
+    <button class="btn sm primary" id="live-dh">Open DesktopHut</button>
+    <p class="muted small">Or any MP4 / WebM video on this computer:</p>
+    <button class="btn sm" id="live-own">Own video …</button>
+    ${S.newTabBackground === 'live' ? `<p class="muted small">Now: ${esc((S.newTabLive?.id || '').replace(/\.[a-z0-9]+$/i, ''))}</p><button class="btn sm" id="live-off">Stop live wallpaper</button>` : ''}
+  </div>`;
+  g.querySelector('#live-dh').onclick = () => kern.call('live-open', cat);
+  g.querySelector('#live-own').onclick = () => kern.call('pick-live-video');
+  const off = g.querySelector('#live-off'); if (off) off.onclick = () => kern.call('set', { newTabBackground: '#000000' });
 }
-let liveBtn = null;
-kern.onEvent((d) => { if (d.type === 'live' && liveBtn) liveBtn.querySelector('span').textContent = `Downloading … ${Math.round(d.got / 1048576)}${d.total ? ' / ' + Math.round(d.total / 1048576) : ''} MB`; });
+const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// start as soon as there is a picture (autoplay alone isn't always enough)
+$('#bgvid').addEventListener('loadeddata', () => { const v = $('#bgvid'); if (!document.hidden) v.play().catch(() => {}); });
 // the video only plays while the new tab is on screen
 document.addEventListener('visibilitychange', () => { const v = $('#bgvid'); if (!v.hidden) { if (document.hidden) v.pause(); else v.play().catch(() => {}); } });
 

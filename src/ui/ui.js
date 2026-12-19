@@ -504,6 +504,7 @@ function renderDownloads() {
     if (d.state === 'paused' || (d.state === 'failed' && d.engine === 'kern' && d.connections > 1)) acts.push(['resume', 'Resume']);
     if (d.state === 'progressing' || d.state === 'paused') acts.push(['cancel', 'Cancel']);
     if (d.state === 'completed') acts.push(['open', 'Open'], ['show', 'Show in folder']);
+    if (d.state === 'completed' && /\.(mp4|webm|m4v)$/i.test(d.filename || '')) acts.push(['bg', 'Use as background']);
     el.className = 'dl' + (d.state === 'completed' ? ' done' : '');
     el.innerHTML = `<div class="name" title="${esc(d.savePath || d.url)}">${esc(d.filename)}</div>
       <div class="meta${err ? ' err' : ''}">${esc(meta)}</div>
