@@ -432,15 +432,15 @@ $('#text-color-reset').onclick = () => kern.call('set', { newTabTextColor: '' })
 for (const b of document.querySelectorAll('[data-clear]')) b.onclick = () => kern.call('set', { [b.dataset.clear]: '' });
 $('#bg-color').oninput = (e) => kern.call('set', { newTabBackground: e.target.value });
 
-// back to the original look (keeps name, note, shortcuts and background image)
-const DESIGN_DEFAULTS = { newTabShowClock: true, newTabClock24h: true, newTabClockSeconds: false, newTabShowDate: true, newTabClockSize: 'm', newTabClockWeight: 'thin',
+// reset: a dark background with only the clock (shortcuts, note and name are kept, just hidden)
+const DESIGN_DEFAULTS = { newTabShowClock: true, newTabClock24h: true, newTabClockSeconds: false, newTabShowDate: false, newTabClockSize: 'm', newTabClockWeight: 'thin',
   newTabClockFont: 'default', newTabClockColor: '', newTabClockSpacing: 0, newTabGreeting: false, newTabShadow: true, newTabTextFont: '', newTabTextColor: '',
-  newTabDateSize: 15, newTabGreetSize: 17, newTabPosition: 'top', newTabTopSpace: 16, newTabShowSearch: false, newTabSearchWidth: 560, newTabSearchOpacity: 78,
-  newTabShowShortcuts: true, newTabTileStyle: 'cards', newTabTileSize: 'm', newTabColumns: 0, newTabGap: 8, newTabRadius: 10, newTabTileOpacity: 72,
+  newTabDateSize: 15, newTabGreetSize: 17, newTabPosition: 'center', newTabTopSpace: 16, newTabShowSearch: false, newTabSearchWidth: 560, newTabSearchOpacity: 78,
+  newTabShowShortcuts: false, newTabTileStyle: 'cards', newTabTileSize: 'm', newTabColumns: 0, newTabGap: 8, newTabRadius: 10, newTabTileOpacity: 72,
   newTabTileColor: '#101014', newTabTileLabels: true, newTabOrder: ORDER_DEFAULT, newTabShowNote: false, newTabMinimal: false, newTabBlur: 0, newTabDim: 25,
   newTabDateColor: '', newTabGreetColor: '', newTabSearchBg: '', newTabSearchText: '', newTabTileText: '', newTabIconBg: '', newTabNoteBg: '', newTabNoteText: '',
-  newTabFree: false, newTabWidgets: {} };
-$('#design-reset').onclick = () => { if (confirm('Reset the look of the new tab page?')) kern.call('set', DESIGN_DEFAULTS); };
+  newTabFree: false, newTabWidgets: {}, newTabBackground: '#000000', newTabDailyWp: false };
+$('#design-reset').onclick = () => { if (confirm('Reset to a dark background with just the clock? Your shortcuts and note are kept, only hidden.')) kern.call('set', DESIGN_DEFAULTS); };
 $('#cust-bg').onclick = (e) => { e.stopPropagation(); openDrawer(); };
 // clock color: white, accent color or an own color
 $('#clock-color').onclick = (e) => { const b = e.target.closest('button'); if (b) kern.call('set', { newTabClockColor: b.dataset.v }); };
