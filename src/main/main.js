@@ -401,6 +401,10 @@ async function weather(city) {
   return v;
 }
 
+// photo widget: own pictures copied into userData/photos; ids are validated before any file access
+const photoDir = () => path.join(app.getPath('userData'), 'photos');
+const photoFile = (id) => /^[a-z0-9]{6,24}\.(jpe?g|png|webp|gif|avif)$/.test(String(id || '')) ? path.join(photoDir(), String(id)) : null;
+
 // Debloat: frees what really weighs without making Kernel slower afterwards
 // (no cache or history wipe: pages would load slower again / data would be gone)
 async function debloat() {
@@ -939,6 +943,10 @@ function kernelHandler(req) {
       if (f && u.pathname === '/livethumb') f += '.jpg';
       return f && fs.existsSync(f) ? net.fetch(pathToFileURL(f).toString(), { headers: req.headers }) : new Response('', { status: 404 });
     }
+    if (u.hostname === 'newtab' && u.pathname === '/photo') {
+      const f = photoFile(u.searchParams.get('id'));
+      return f && fs.existsSync(f) ? net.fetch(pathToFileURL(f).toString()) : new Response('', { status: 404 });
+    }
     if (u.hostname === 'newtab' && u.pathname === '/bg') {
       const bg = fs.readdirSync(app.getPath('userData')).find(f => /^newtab-bg\./.test(f));
       return bg ? net.fetch(pathToFileURL(path.join(app.getPath('userData'), bg)).toString()) : new Response('', { status: 404 });
@@ -1412,6 +1420,20 @@ function setupIpc() {
       case 'net-status': return { slow: slowActive, ...netQ };
       case 'debloat': return debloat();
       case 'weather': return weather(a[0]);
+      case 'photo-add': {
+        const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }] });
+        if (r.canceled || !r.filePaths.length) return false;
+        fs.mkdirSync(photoDir(), { recursive: true });
+        const ids = r.filePaths.map(f => { const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + path.extname(f).toLowerCase(); fs.copyFileSync(f, path.join(photoDir(), id)); return id; });
+        store.setSettings({ newTabPhoto: true, newTabPhotoList: [...(S().newTabPhotoList || []), ...ids].slice(-60) }); broadcastSettings();
+        return true;
+      }
+      case 'photo-remove': {
+        const f = photoFile(a[0]); if (!f) return false;
+        fs.rmSync(f, { force: true });
+        store.setSettings({ newTabPhotoList: (S().newTabPhotoList || []).filter(x => x !== a[0]) }); broadcastSettings();
+        return true;
+      }
       case 'hw': return { lowEnd: LOW_END, mem: Math.round(os.totalmem() / 1024 ** 3), cores: os.cpus().length };
       case 'info': return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
         perfModeActive: perfMode, downloads: saveDir(), userData: app.getPath('userData'), encryption: require('electron').safeStorage.isEncryptionAvailable() };

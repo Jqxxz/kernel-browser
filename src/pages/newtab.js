@@ -3,7 +3,7 @@ const $ = (s) => document.querySelector(s);
 let S = {};
 // widget positions: defined first, settings may be applied before the end of this file has run
 const WDEF = { clock: { x: 50, y: 24, s: 1 }, search: { x: 50, y: 42, s: 1 }, sites: { x: 50, y: 62, s: 1 }, note: { x: 50, y: 88, s: 1 },
-  weather: { x: 88, y: 12, s: 1 }, calendar: { x: 12, y: 30, s: 1 }, countdown: { x: 50, y: 80, s: 1 }, text: { x: 50, y: 8, s: 1 } };
+  weather: { x: 88, y: 12, s: 1 }, photo: { x: 14, y: 72, s: 1 }, calendar: { x: 12, y: 30, s: 1 }, countdown: { x: 50, y: 80, s: 1 }, text: { x: 50, y: 8, s: 1 } };
 let wposLive = null, arranging = false;
 let tiles = [];       // [{id,title,url}]
 let favicons = {};
@@ -29,7 +29,7 @@ function tick() {
     $('#mh').setAttribute('transform', `rotate(${(m + sec / 60) * 6} 50 50)`);
     $('#sh').setAttribute('transform', `rotate(${sec * 6} 50 50)`);
   }
-  renderCountdown(d);
+  renderCountdown(d); tickPhoto();
   $('#date').textContent = fmtDate.format(d);
   const h = d.getHours(), name = (S.newTabName || '').trim();
   $('#greet').textContent = (h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' + name : '');
@@ -674,6 +674,57 @@ function renderWidgets() {
   $('#w-countdown').hidden = !S.newTabCountdown || !S.newTabCountdownDate;
   renderCountdown(new Date());
   const t = $('#w-text'); t.hidden = !S.newTabText || !S.newTabTextValue; t.textContent = S.newTabTextValue || '';
+  renderPhotos();
+}
+// photo widget: own pictures, slideshow with a fade
+let photoI = 0, photoAt = Date.now();
+const photoUrl = (id) => 'kernel://newtab/photo?id=' + encodeURIComponent(id);
+function renderPhotos() {
+  const list = S.newTabPhotoList || [], w = $('#w-photo');
+  w.hidden = !S.newTabPhoto || !list.length; w.dataset.frame = S.newTabPhotoFrame || 'rounded';
+  if (!w.hidden) { photoI %= list.length; const src = photoUrl(list[photoI]), img = w.querySelector('img'); if (img.getAttribute('src') !== src) img.src = src; }
+  const g = $('#photo-grid'), key = list.join();
+  if (g.dataset.k === key) return; g.dataset.k = key; g.innerHTML = '';
+  for (const id of list) {
+    const d = document.createElement('div'); d.className = 'ph';
+    const im = document.createElement('img'); im.src = photoUrl(id); im.loading = 'lazy';
+    const x = document.createElement('button'); x.className = 'x sm'; x.title = 'Remove'; x.textContent = '✕';
+    x.onclick = (e) => { e.stopPropagation(); kern.call('photo-remove', id); };
+    d.append(im, x); g.appendChild(d);
+  }
+}
+function tickPhoto() {
+  const list = S.newTabPhotoList || [], w = $('#w-photo');
+  if (w.hidden || list.length < 2 || Date.now() - photoAt < (Number(S.newTabPhotoSec) || 10) * 1000) return;
+  photoAt = Date.now(); const img = w.querySelector('img');
+  img.style.opacity = 0;
+  setTimeout(() => { photoI = (photoI + 1) % list.length; img.onload = () => { img.style.opacity = 1; }; img.src = photoUrl(list[photoI]); }, 350);
+}
+$('#photo-add').onclick = (e) => { e.stopPropagation(); kern.call('photo-add'); };
+
+// customize panel: an icon rail on the left switches between the sections
+{
+  const ICON = { Clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 'Text & fonts': '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+    Colors: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-1.2-1-1.4-1-2.4 0-.9.7-1.5 1.6-1.5H16a5 5 0 0 0 5-5c0-4.1-4-7.5-9-7.5z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+    'Search box': '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>', Shortcuts: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
+    Layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 12h12"/>', Widgets: '<rect x="4" y="4" width="7" height="7" rx="2"/><circle cx="17.5" cy="7.5" r="3.5"/><rect x="4" y="13" width="16" height="7" rx="2"/>',
+    Browser: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>', Background: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+    Advanced: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"/>' };
+  const DESC = { Clock: 'Style, format, font and color of the clock.', 'Text & fonts': 'Fonts for the whole page.', Colors: 'Text, accent and box colors.',
+    'Search box': 'Look and position of the search box.', Shortcuts: 'Your sites: look, size and import.', Layout: 'Arrange everything freely or in a column.',
+    Widgets: 'Weather, calendar, countdown, text and your own photos.', Browser: 'Theme, glass, transparency, tabs and toolbar.',
+    Background: 'Wallpaper, live wallpaper, darken and blur.', Advanced: 'Your own CSS for anything else.' };
+  const rail = $('#cust-rail');
+  for (const d of document.querySelectorAll('#cust details')) {
+    const name = d.querySelector('summary').textContent.trim();
+    const p = document.createElement('p'); p.className = 'desc'; p.textContent = DESC[name] || ''; d.querySelector('summary').after(p);
+    const b = document.createElement('button'); b.style.cssText = d.getAttribute('style'); b.title = name;
+    b.innerHTML = `<span class="ico"><svg viewBox="0 0 24 24">${ICON[name] || ''}</svg></span><span class="nm"></span>`;
+    b.querySelector('.nm').textContent = name.replace(' & fonts', '').replace(' box', '');
+    b.onclick = () => { d.open = true; $('#cust-body').scrollTop = 0; };
+    d.addEventListener('toggle', () => b.classList.toggle('on', d.open));
+    b.classList.toggle('on', d.open); rail.appendChild(b);
+  }
 }
 function renderCountdown(now) {
   const c = $('#w-countdown'); if (c.hidden) return;

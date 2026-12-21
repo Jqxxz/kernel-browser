@@ -64,6 +64,7 @@ const DEFAULT_SETTINGS = {
   newTabCalendar: false,
   newTabCountdown: false, newTabCountdownLabel: '', newTabCountdownDate: '',
   newTabText: false, newTabTextValue: '',
+  newTabPhoto: false, newTabPhotoList: [], newTabPhotoSec: 10, newTabPhotoFrame: 'rounded', // own pictures widget (files in userData/photos)
   newTabShowNote: false,             // small note on the new tab page
   newTabNote: '',
   newTabBgStamp: 0,
