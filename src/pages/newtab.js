@@ -580,9 +580,6 @@ async function onSettings(s) {
   applyBg();
   if (first) load(); else render();
 }
-document.addEventListener('kern-settings', (e) => onSettings(e.detail));
-if (window.kernTheme?.current) onSettings(window.kernTheme.current);
-else kern.call('settings').then(s => { if (!started) onSettings(s); });
 // preloaded tab: update the clock right away when it becomes visible
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#clock').hidden) tick(); });
 
@@ -734,3 +731,8 @@ function renderCountdown(now) {
   c.innerHTML = '<div class="n"></div><div class="l"></div>';
   c.querySelector('.n').textContent = n; c.querySelector('.l').textContent = S.newTabCountdownLabel ? 'until ' + S.newTabCountdownLabel : '';
 }
+
+// start last: onSettings uses everything above (let/const declared later would still be uninitialised → black page)
+document.addEventListener('kern-settings', (e) => onSettings(e.detail));
+if (window.kernTheme?.current) onSettings(window.kernTheme.current);
+else kern.call('settings').then(s => { if (!started) onSettings(s); });
