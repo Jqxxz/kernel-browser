@@ -58,6 +58,17 @@ function render() {
 }
 
 function bind() {
+  $('#debloat').onclick = async () => {
+    const b = $('#debloat'); b.disabled = true; b.textContent = 'Debloating …';
+    try {
+      const r = await kern.call('debloat');
+      const parts = [`${r.ramMB} MB memory freed`, `${r.diskMB} MB background data removed`];
+      if (r.slept) parts.push(`${r.slept} tab${r.slept > 1 ? 's' : ''} put to sleep`);
+      if (r.sniffOff) parts.push('automatic media search turned off');
+      $('#debloat-result').textContent = 'Done: ' + parts.join(' · ') + '.';
+    } catch (e) { $('#debloat-result').textContent = 'Something went wrong: ' + (e.message || e); }
+    finally { b.disabled = false; b.textContent = 'Debloat now'; }
+  };
   const net = () => kern.call('net-status').then(n => { if (n) $('#net-note').textContent = (n.rtt ? `Now: ~${n.rtt} ms latency, ${n.downlink} Mbit/s` : 'Now: measuring …') + (n.slow ? ' – active.' : '.'); }).catch(() => {});
   net(); setInterval(net, 5000);
   kern.call('hw').then(h => { if (h) $('#hw-note').textContent = `This computer: ${h.mem} GB memory, ${h.cores} cores${h.lowEnd ? ' – Old PC is recommended.' : '.'}`; }).catch(() => {});

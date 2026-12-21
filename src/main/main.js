@@ -386,6 +386,24 @@ function sleepTab(tab) {
   return true;
 }
 
+// Debloat: frees what really weighs without making Kernel slower afterwards
+// (no cache or history wipe: pages would load slower again / data would be gone)
+async function debloat() {
+  const ram = () => app.getAppMetrics().reduce((a, m) => a + (m.memory?.workingSetSize || 0), 0) / 1024; // MB
+  const dirMB = (d) => { let n = 0; try { for (const e of fs.readdirSync(d, { withFileTypes: true })) n += e.isDirectory() ? dirMB(path.join(d, e.name)) * 1048576 : fs.statSync(path.join(d, e.name)).size; } catch {} return n / 1048576; };
+  const ud = app.getPath('userData'), before = ram(), diskBefore = dirMB(path.join(ud, 'Service Worker')) + dirMB(path.join(ud, 'GrShaderCache'));
+  let slept = 0;
+  for (const t of tabs) if (!t.sleeping && t.id !== activeId && sleepTab(t)) slept++;
+  if (slept) sendTabs();
+  // background workers websites installed (they re-register when the site is visited again; logins stay)
+  await session.defaultSession.clearStorageData({ storages: ['serviceworkers', 'shadercache'] });
+  cleanTempFiles();
+  const sniffOff = !!S().mediaSniffer;
+  if (sniffOff) { store.setSettings({ mediaSniffer: false }); updateSniffer(); broadcastSettings(); }
+  await new Promise(r => setTimeout(r, 1500));
+  return { slept, ramMB: Math.max(0, Math.round(before - ram())), diskMB: Math.max(0, Math.round(diskBefore - dirMB(path.join(ud, 'Service Worker')) - dirMB(path.join(ud, 'GrShaderCache')))), sniffOff };
+}
+
 function ramSaverTick() {
   if (!S().ramSaver) return;
   const limit = Math.max(1, Number(S().ramSaverMinutes) || 15) * 60000;
@@ -1372,6 +1390,7 @@ function setupIpc() {
       case 'customize-toolbar': sendUi('customize', true); win.webContents.focus(); return;
       case 'restart': store.flush(); app.relaunch(); app.exit(0); return;
       case 'net-status': return { slow: slowActive, ...netQ };
+      case 'debloat': return debloat();
       case 'hw': return { lowEnd: LOW_END, mem: Math.round(os.totalmem() / 1024 ** 3), cores: os.cpus().length };
       case 'info': return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
         perfModeActive: perfMode, downloads: saveDir(), userData: app.getPath('userData'), encryption: require('electron').safeStorage.isEncryptionAvailable() };
