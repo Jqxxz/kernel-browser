@@ -1,5 +1,5 @@
 // Kernel – main process
-const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, net, Menu, dialog, shell, clipboard, nativeTheme, nativeImage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, net, Menu, dialog, shell, clipboard, nativeTheme, nativeImage, webFrameMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -260,6 +260,13 @@ function wireTab(tab) {
     sendTabs();
   };
   wc.on('did-start-loading', () => { tab.loading = true; sendTabs(); });
+  // page or one of its frames sends the whole tab elsewhere: stop ad redirects (address bar typing doesn't fire this)
+  wc.on('will-navigate', (e) => {
+    if (!e.isMainFrame) return;
+    let from = ''; try { from = e.initiator?.url || ''; } catch {}
+    if (adblock.blockOpen(e.url, from, wc.getURL(), wc.id)) e.preventDefault();
+  });
+  wc.on('did-frame-navigate', (_e, url, _c, _s, isMain, pid, rid) => { if (!isMain) adblock.guardFrame(wc, url, webFrameMain.fromId(pid, rid)); });
   wc.on('did-stop-loading', () => { tab.loading = false; update(); });
   wc.on('page-title-updated', update);
   wc.on('did-navigate', (_e, url) => {
@@ -312,7 +319,8 @@ function wireTab(tab) {
     if (details.reason === 'clean-exit') return;
     tab.title = 'Crashed – reload'; sendTabs();
   });
-  wc.setWindowOpenHandler(({ url, disposition, features }) => {
+  wc.setWindowOpenHandler(({ url, disposition, features, referrer }) => {
+    if (adblock.blockOpen(url, referrer?.url, wc.getURL(), wc.id)) return { action: 'deny' }; // pop-unders / ad tabs
     // Real popups (e.g. sign in with Google/Microsoft) need window.opener -> allow as a small window
     if (disposition === 'new-window' && features) {
       return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, autoHideMenuBar: true,

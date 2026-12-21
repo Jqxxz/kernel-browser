@@ -8,6 +8,19 @@ const { ElectronBlocker, Request } = require('@ghostery/adblocker-electron');
 const tldts = require('tldts-experimental');
 
 const PRELOAD = require.resolve('@ghostery/adblocker-electron-preload');
+// registrable domain, or the host itself for localhost / IPs
+const site = (u) => { try { const h = new URL(u).hostname; return tldts.getDomain(h) || h; } catch { return ''; } };
+const sameSite = (a, b) => !!a && site(a) === site(b);
+// runs inside third-party frames (video hosters, ad frames): they may only open their own site in a new tab or the whole tab
+// shortcut: last two host labels approximate the site (wrong for co.uk-style domains, only makes it stricter there)
+const NO_POPUP = `(() => {
+  const base = (h) => h.split('.').slice(-2).join('.'), me = base(location.hostname);
+  const own = (u) => { try { const h = new URL(u, location.href).hostname; return !!h && base(h) === me; } catch { return false; } };
+  const open = window.open;
+  window.open = function (u) { return u && own(String(u)) ? open.apply(this, arguments) : null; };
+  addEventListener('click', (e) => { const a = e.target && e.target.closest && e.target.closest('a[target]');
+    if (a && !/^_?self$/i.test(a.target) && !own(a.href)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+})();`;
 const MAX_AGE = 7 * 24 * 3600 * 1000;
 
 class AdBlock {
@@ -34,6 +47,31 @@ class AdBlock {
     this.blocked.set(wcId, 0);
   }
   forget(wcId) { this.blocked.delete(wcId); this.pageHost.delete(wcId); }
+  _count(wcId) {
+    if (!wcId) return;
+    this.blocked.set(wcId, (this.blocked.get(wcId) || 0) + 1);
+    clearTimeout(this._t); this._t = setTimeout(() => this.listeners.forEach(fn => fn()), 200);
+  }
+
+  // A page wants to open a new tab (popup) or move the whole tab (navigation) to `url`.
+  // `from` is the frame that asked for it (popup: its referrer). Blocks pop-unders and ad redirects:
+  // known ad servers (uBlock "strict blocking"), and third-party frames sending the tab to yet another site.
+  blockOpen(url, from, page, wcId) {
+    if (!this.engine || !this.getSettings().adblock || this.allowed(this.pageHost.get(wcId)) || !/^https?:/.test(page || '')) return false;
+    let bad = false;
+    if (/^https?:/.test(url)) {
+      try { bad = !!this.engine.match(Request.fromRawDetails({ url, type: 'main_frame', sourceUrl: page })).match; } catch {}
+    }
+    if (!bad && from && /^https?:/.test(from) && !sameSite(from, page) && !sameSite(url, from) && !sameSite(url, page)) bad = true;
+    if (bad) this._count(wcId);
+    return bad;
+  }
+  // a frame of another site loaded into the page (video hoster, ad): give it the popup guard
+  guardFrame(wc, url, frame) {
+    if (!frame || !this.engine || !this.getSettings().adblock || this.allowed(this.pageHost.get(wc.id))) return;
+    const page = wc.getURL();
+    if (/^https?:/.test(url) && /^https?:/.test(page) && !sameSite(url, page)) frame.executeJavaScript(NO_POPUP).catch(() => {});
+  }
 
   allowed(host) {
     if (!host) return false;
@@ -158,10 +196,7 @@ class AdBlock {
       type: d.resourceType || 'other', sourceUrl: d.referrer || '' });
     const { redirect, match } = this.engine.match(req);
     if (!redirect && !match) return cb({});
-    if (wcId) {
-      this.blocked.set(wcId, (this.blocked.get(wcId) || 0) + 1);
-      clearTimeout(this._t); this._t = setTimeout(() => this.listeners.forEach(fn => fn()), 200);
-    }
+    this._count(wcId);
     cb(redirect ? { redirectURL: redirect.dataUrl } : { cancel: true });
   }
 }
