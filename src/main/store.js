@@ -59,6 +59,11 @@ const DEFAULT_SETTINGS = {
   newTabFree: false,                 // widgets placed freely (dragged) instead of one below the other
   newTabWidgets: {},                 // { clock: { x, y, s } ... } centre in % of the window, scale
   newTabLive: {},                    // chosen live wallpaper { id, page, thumb }
+  newTabClockStyle: 'digital',       // digital | analog
+  newTabWeather: false, newTabWeatherCity: '',
+  newTabCalendar: false,
+  newTabCountdown: false, newTabCountdownLabel: '', newTabCountdownDate: '',
+  newTabText: false, newTabTextValue: '',
   newTabShowNote: false,             // small note on the new tab page
   newTabNote: '',
   newTabBgStamp: 0,
@@ -93,6 +98,10 @@ const DEFAULT_SETTINGS = {
   theme: 'dark',                     // 'system' | 'light' | 'dark'
   accent: '#8b7cf6',
   frameColor: '',                    // own colour of tab bar + toolbar ('' = from the theme)
+  windowOpacity: 100,                // whole window, 30-100 %
+  frameMaterial: 'none',             // none | mica | acrylic (Windows 11 glass behind tab bar + toolbar)
+  customCssBrowser: '',              // own CSS for the browser frame
+  customCssNewTab: '',               // own CSS for the new tab page
   toolbar: { media: true, extensions: true, passwords: true, screenshot: false, copyLink: false, downloads: true },
   showHomeButton: false,
   translateTo: 'en',                 // language pages are translated into

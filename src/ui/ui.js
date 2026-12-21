@@ -47,6 +47,11 @@ function applySettings(s) {
   for (const [k, v] of [['--bg', fc], ['--surface', fc], ['--tab-on', fc && mix(14)], ['--omni', fc && mix(8)], ['--omni-hover', fc && mix(12)],
     ['--field', fc && mix(4)], ['--border', fc && mix(18)]]) v ? root.style.setProperty(k, v) : root.style.removeProperty(k);
   root.dataset.perf = s.performanceMode || 'optimized';
+  root.dataset.material = ['mica', 'acrylic'].includes(s.frameMaterial) ? s.frameMaterial : 'none';
+  // own CSS for the browser frame (advanced customizing)
+  let uc = document.getElementById('user-css');
+  if (!uc) { uc = document.createElement('style'); uc.id = 'user-css'; document.head.appendChild(uc); }
+  if (uc.textContent !== (s.customCssBrowser || '')) uc.textContent = s.customCssBrowser || '';
   root.style.setProperty('--accent', s.accent);
   const tb = s.toolbar || {};
   $('#media-btn').dataset.off = tb.media === false ? '1' : '';

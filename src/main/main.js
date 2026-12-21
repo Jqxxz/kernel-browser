@@ -386,6 +386,21 @@ function sleepTab(tab) {
   return true;
 }
 
+// weather widget: Open-Meteo (free, no account); city -> coordinates -> current weather, cached 20 min
+const weatherCache = new Map();
+async function weather(city) {
+  const q = String(city || '').trim().slice(0, 60);
+  if (!q) throw new Error('No city');
+  const hit = weatherCache.get(q.toLowerCase()); if (hit && Date.now() - hit.t < 20 * 60000) return hit.v;
+  const get = async (u) => { adblock.exempt(u); const r = await net.fetch(u, { signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+  const g = (await get('https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=' + encodeURIComponent(q))).results?.[0];
+  if (!g) throw new Error('City not found');
+  const w = (await get(`https://api.open-meteo.com/v1/forecast?latitude=${g.latitude}&longitude=${g.longitude}&current=temperature_2m,weather_code,is_day&timezone=auto`)).current;
+  const v = { city: g.name, temp: Math.round(w.temperature_2m), code: w.weather_code, day: !!w.is_day };
+  weatherCache.set(q.toLowerCase(), { t: Date.now(), v });
+  return v;
+}
+
 // Debloat: frees what really weighs without making Kernel slower afterwards
 // (no cache or history wipe: pages would load slower again / data would be gone)
 async function debloat() {
@@ -468,7 +483,12 @@ function applyTheme() {
     // own frame colour: window buttons in the same colour, symbols black or white depending on brightness
     const fc = /^#[0-9a-f]{6}$/i.test(S().frameColor || '') ? S().frameColor : '';
     const light = fc ? frameIsLight(fc) : !dark;
-    try { win.setTitleBarOverlay({ color: fc || (dark ? '#0c0c0f' : '#eeeef1'), symbolColor: light ? '#0c0c0f' : '#ececf1', height: overlayH }); } catch {}
+    // glass (Windows 11): the window material shows through a transparent frame
+    const mat = ['mica', 'acrylic'].includes(S().frameMaterial) ? S().frameMaterial : 'none';
+    try { win.setBackgroundMaterial(mat); } catch {}
+    win.setBackgroundColor(mat !== 'none' ? '#00000000' : dark ? '#0c0c0f' : '#eeeef1');
+    win.setOpacity(Math.max(0.3, Math.min(1, (Number(S().windowOpacity) || 100) / 100)));
+    try { win.setTitleBarOverlay({ color: mat !== 'none' ? '#00000000' : fc || (dark ? '#0c0c0f' : '#eeeef1'), symbolColor: light ? '#0c0c0f' : '#ececf1', height: overlayH }); } catch {}
   }
 }
 
@@ -1391,6 +1411,7 @@ function setupIpc() {
       case 'restart': store.flush(); app.relaunch(); app.exit(0); return;
       case 'net-status': return { slow: slowActive, ...netQ };
       case 'debloat': return debloat();
+      case 'weather': return weather(a[0]);
       case 'hw': return { lowEnd: LOW_END, mem: Math.round(os.totalmem() / 1024 ** 3), cores: os.cpus().length };
       case 'info': return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
         perfModeActive: perfMode, downloads: saveDir(), userData: app.getPath('userData'), encryption: require('electron').safeStorage.isEncryptionAvailable() };

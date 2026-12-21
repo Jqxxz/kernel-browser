@@ -2,7 +2,8 @@
 const $ = (s) => document.querySelector(s);
 let S = {};
 // widget positions: defined first, settings may be applied before the end of this file has run
-const WDEF = { clock: { x: 50, y: 24, s: 1 }, search: { x: 50, y: 42, s: 1 }, sites: { x: 50, y: 62, s: 1 }, note: { x: 50, y: 88, s: 1 } };
+const WDEF = { clock: { x: 50, y: 24, s: 1 }, search: { x: 50, y: 42, s: 1 }, sites: { x: 50, y: 62, s: 1 }, note: { x: 50, y: 88, s: 1 },
+  weather: { x: 88, y: 12, s: 1 }, calendar: { x: 12, y: 30, s: 1 }, countdown: { x: 50, y: 80, s: 1 }, text: { x: 50, y: 8, s: 1 } };
 let wposLive = null, arranging = false;
 let tiles = [];       // [{id,title,url}]
 let favicons = {};
@@ -22,6 +23,13 @@ function tick() {
     fmtTime.h24 = h24; fmtTime.sec = sec;
   }
   $('#time').textContent = fmtTime.format(d);
+  if (!$('#analog').hasAttribute('hidden')) {
+    const h = d.getHours() % 12, m = d.getMinutes(), sec = d.getSeconds();
+    $('#hh').setAttribute('transform', `rotate(${(h + m / 60) * 30} 50 50)`);
+    $('#mh').setAttribute('transform', `rotate(${(m + sec / 60) * 6} 50 50)`);
+    $('#sh').setAttribute('transform', `rotate(${sec * 6} 50 50)`);
+  }
+  renderCountdown(d);
   $('#date').textContent = fmtDate.format(d);
   const h = d.getHours(), name = (S.newTabName || '').trim();
   $('#greet').textContent = (h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' + name : '');
@@ -506,7 +514,8 @@ const DESIGN_DEFAULTS = { newTabShowClock: true, newTabClock24h: true, newTabClo
   newTabShowShortcuts: false, newTabTileStyle: 'cards', newTabTileSize: 'm', newTabColumns: 0, newTabGap: 8, newTabRadius: 10, newTabTileOpacity: 72,
   newTabTileColor: '#101014', newTabTileLabels: true, newTabOrder: ORDER_DEFAULT, newTabShowNote: false, newTabMinimal: false, newTabBlur: 0, newTabDim: 25,
   newTabDateColor: '', newTabGreetColor: '', newTabSearchBg: '', newTabSearchText: '', newTabTileText: '', newTabIconBg: '', newTabNoteBg: '', newTabNoteText: '',
-  newTabFree: false, newTabWidgets: {}, newTabBackground: '#000000', newTabDailyWp: false };
+  newTabFree: false, newTabWidgets: {}, newTabBackground: '#000000', newTabDailyWp: false,
+  newTabClockStyle: 'digital', newTabWeather: false, newTabCalendar: false, newTabCountdown: false, newTabText: false };
 $('#design-reset').onclick = () => { if (confirm('Reset to a dark background with just the clock? Your shortcuts and note are kept, only hidden.')) kern.call('set', DESIGN_DEFAULTS); };
 $('#cust-bg').onclick = (e) => { e.stopPropagation(); openDrawer(); };
 // only one section open at a time: less to look at
@@ -547,6 +556,13 @@ async function onSettings(s) {
   const b = document.body.dataset;
   b.pos = S.newTabPosition || 'top'; b.csize = S.newTabClockSize || 'm'; b.cweight = S.newTabClockWeight || 'thin'; b.tiles = S.newTabTileStyle || 'cards';
   $('#greet').hidden = !S.newTabGreeting;
+  const analog = S.newTabClockStyle === 'analog';
+  $('#analog').toggleAttribute('hidden', !analog); $('#time').hidden = analog; // SVG has no .hidden property $('#sh').style.display = S.newTabClockSeconds ? '' : 'none';
+  renderWidgets();
+  // own CSS for this page (advanced customizing)
+  let uc = document.getElementById('user-css');
+  if (!uc) { uc = document.createElement('style'); uc.id = 'user-css'; document.head.appendChild(uc); }
+  if (uc.textContent !== (S.customCssNewTab || '')) uc.textContent = S.customCssNewTab || '';
   b.tsize = S.newTabTileSize || 'm';
   if (S.newTabMinimal) b.minimal = ''; else delete b.minimal;
   const cc = S.newTabClockColor || '';
@@ -626,3 +642,44 @@ document.addEventListener('wheel', (e) => {
   wposLive[el.dataset.w] = p; place(el, p); saveWidgets();
 }, { passive: false });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && arranging) stopArrange(); });
+
+// ---------------- Widgets: weather, calendar, countdown, own text ----------------
+// clock face ticks (once)
+{ const g = document.getElementById('ticks'); for (let i = 0; i < 12; i++) { const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); l.setAttribute('class', 'tick'); l.setAttribute('x1', 50); l.setAttribute('y1', i % 3 ? 8 : 6); l.setAttribute('x2', 50); l.setAttribute('y2', 11); l.setAttribute('transform', `rotate(${i * 30} 50 50)`); g.appendChild(l); } }
+const WX = (c, day) => c === 0 ? [day ? '☀' : '☾', 'Clear'] : c <= 2 ? ['⛅', 'Partly cloudy'] : c === 3 ? ['☁', 'Cloudy'] : c <= 48 ? ['≋', 'Fog']
+  : c <= 57 ? ['☂', 'Drizzle'] : c <= 67 ? ['☂', 'Rain'] : c <= 77 ? ['❄', 'Snow'] : c <= 82 ? ['☂', 'Showers'] : c <= 86 ? ['❄', 'Snow showers'] : ['⚡', 'Thunderstorm'];
+let wxCity = '', wxT = 0;
+function renderWidgets() {
+  const w = $('#w-weather');
+  w.hidden = !S.newTabWeather || !S.newTabWeatherCity;
+  if (!w.hidden && (wxCity !== S.newTabWeatherCity || Date.now() - wxT > 20 * 60000)) {
+    wxCity = S.newTabWeatherCity; wxT = Date.now();
+    if (!w.textContent) w.textContent = 'Loading weather …';
+    kern.call('weather', wxCity).then(r => {
+      const [sym, txt] = WX(r.code, r.day);
+      w.innerHTML = `<span class="sym"></span><div><div class="t"></div><div class="c"></div></div>`;
+      w.querySelector('.sym').textContent = sym; w.querySelector('.t').textContent = r.temp + '°';
+      w.querySelector('.c').textContent = txt + ' · ' + r.city;
+    }).catch(e => { w.textContent = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); wxT = 0; });
+  }
+  const cal = $('#w-calendar');
+  cal.hidden = !S.newTabCalendar;
+  if (!cal.hidden) {
+    const now = new Date(), y = now.getFullYear(), m = now.getMonth(), first = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+    let h = `<div class="m">${now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</div><div class="g">` + ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(x => `<span class="h">${x}</span>`).join('');
+    for (let i = 0; i < first; i++) h += '<span class="d out"></span>';
+    for (let d = 1; d <= days; d++) h += `<span class="d${d === now.getDate() ? ' today' : ''}">${d}</span>`;
+    if (cal.dataset.k !== h) { cal.innerHTML = h + '</div>'; cal.dataset.k = h; }
+  }
+  $('#w-countdown').hidden = !S.newTabCountdown || !S.newTabCountdownDate;
+  renderCountdown(new Date());
+  const t = $('#w-text'); t.hidden = !S.newTabText || !S.newTabTextValue; t.textContent = S.newTabTextValue || '';
+}
+function renderCountdown(now) {
+  const c = $('#w-countdown'); if (c.hidden) return;
+  const ms = new Date(S.newTabCountdownDate) - now;
+  const d = Math.floor(Math.abs(ms) / 864e5), h = Math.floor(Math.abs(ms) % 864e5 / 36e5), min = Math.floor(Math.abs(ms) % 36e5 / 6e4);
+  const n = isNaN(ms) ? '–' : ms <= 0 ? 'Now!' : d ? `${d} day${d === 1 ? '' : 's'} ${h} h` : `${h} h ${min} min`;
+  c.innerHTML = '<div class="n"></div><div class="l"></div>';
+  c.querySelector('.n').textContent = n; c.querySelector('.l').textContent = S.newTabCountdownLabel ? 'until ' + S.newTabCountdownLabel : '';
+}

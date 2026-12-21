@@ -15,7 +15,11 @@
   </div>
 
   <main>
-    <div id="clock" class="w" data-w="clock" hidden><div id="greet" hidden></div><div id="time"></div><div id="date"></div></div>
+    <div id="clock" class="w" data-w="clock" hidden><div id="greet" hidden></div><div id="time"></div>
+      <svg id="analog" viewBox="0 0 100 100" hidden><circle cx="50" cy="50" r="47" class="face"/><g id="ticks"></g>
+        <line id="hh" x1="50" y1="50" x2="50" y2="27" class="hand h"/><line id="mh" x1="50" y1="50" x2="50" y2="14" class="hand m"/>
+        <line id="sh" x1="50" y1="56" x2="50" y2="10" class="hand s"/><circle cx="50" cy="50" r="2.4" class="pin"/></svg>
+      <div id="date"></div></div>
     <form id="f" class="w" data-w="search" autocomplete="off" hidden>
       <img id="engine-ic" alt="">
       <input id="q" type="search" placeholder="Search">
@@ -28,6 +32,10 @@
     </div>
     <div id="sites" class="w" data-w="sites"></div>
     <textarea id="note" class="glass w" data-w="note" placeholder="Note …" spellcheck="false" hidden></textarea>
+    <div id="w-weather" class="widget glass w" data-w="weather" hidden></div>
+    <div id="w-calendar" class="widget glass w" data-w="calendar" hidden></div>
+    <div id="w-countdown" class="widget glass w" data-w="countdown" hidden></div>
+    <div id="w-text" class="w" data-w="text" hidden></div>
   </main>
 
   <footer>
@@ -55,6 +63,8 @@
     <details open style="--c:#8b7cf6"><summary>Clock</summary>
       <label class="chk"><input type="checkbox" data-set="newTabShowClock"> Show clock</label>
       <div class="opts" data-need="newTabShowClock">
+        <p class="lbl">Style</p>
+        <div class="seg2" data-set="newTabClockStyle"><button data-v="digital">Digital</button><button data-v="analog">Analog</button></div>
         <p class="lbl">Format</p>
         <div class="seg2" data-set="newTabClock24h"><button data-v="true">24 h</button><button data-v="false">12 h</button></div>
         <p class="lbl">Size</p>
@@ -124,11 +134,28 @@
       <label class="chk"><input type="checkbox" data-set="newTabShowNote"> Note</label>
       <label class="chk"><input type="checkbox" data-set="newTabMinimal"> Minimal (hide the Background button)</label>
     </details>
+    <details style="--c:#ff8f6b"><summary>Widgets</summary>
+      <label class="chk"><input type="checkbox" data-set="newTabWeather"> Weather</label>
+      <input type="text" data-set="newTabWeatherCity" data-need="newTabWeather" placeholder="City, e.g. Berlin" maxlength="60">
+      <label class="chk"><input type="checkbox" data-set="newTabCalendar"> Calendar</label>
+      <label class="chk"><input type="checkbox" data-set="newTabCountdown"> Countdown</label>
+      <div class="opts" data-need="newTabCountdown">
+        <input type="text" data-set="newTabCountdownLabel" placeholder="What for? e.g. Holidays" maxlength="40">
+        <input type="datetime-local" data-set="newTabCountdownDate">
+      </div>
+      <label class="chk"><input type="checkbox" data-set="newTabText"> Own text</label>
+      <input type="text" data-set="newTabTextValue" data-need="newTabText" placeholder="Anything, e.g. a motto" maxlength="120">
+      <p class="muted small">Move and resize them with Layout → Arrange widgets.</p>
+    </details>
     <details style="--c:#6fa8ff"><summary>Browser</summary>
       <p class="lbl">Theme</p>
       <div class="seg2" data-set="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button><button data-v="system">System</button></div>
       <div class="row2">Accent color <span class="grow"></span><input type="color" data-set="accent"></div>
       <div class="row2">Frame color <span class="grow"></span><input type="color" data-set="frameColor"><button class="x sm" data-clear="frameColor" title="Back to the theme">↺</button></div>
+      <p class="lbl">Window</p>
+      <label class="range">See-through <input type="range" data-set="windowOpacity" min="30" max="100" step="5"><span class="val"></span></label>
+      <p class="lbl">Glass frame (Windows 11)</p>
+      <div class="seg2" data-set="frameMaterial"><button data-v="none">Off</button><button data-v="mica">Mica</button><button data-v="acrylic">Acrylic</button></div>
       <p class="lbl">Tabs</p>
       <div class="seg2" data-set="tabsPosition"><button data-v="top">Top</button><button data-v="left">Left</button><button data-v="right">Right</button></div>
       <p class="lbl">Toolbar</p>
@@ -152,6 +179,13 @@
       <label class="chk"><input type="checkbox" data-set="newTabDailyWp"> New background every day</label>
       <select data-set="newTabDailyCat" data-need="newTabDailyWp" id="daily-cat"></select>
       <button class="btn sm" id="cust-bg">Change background …</button>
+    </details>
+    <details style="--c:#a3a3b2"><summary>Advanced</summary>
+      <p class="muted small">Your own CSS changes anything you want. Saved when you click outside the box.</p>
+      <p class="lbl">New tab page</p>
+      <textarea class="css" data-set="customCssNewTab" spellcheck="false" placeholder="#time { color: gold; }"></textarea>
+      <p class="lbl">Browser frame (tabs, toolbar)</p>
+      <textarea class="css" data-set="customCssBrowser" spellcheck="false" placeholder=".tab.active { border-radius: 0; }"></textarea>
     </details>
     <div id="fontpick" hidden>
       <div class="row2"><b id="font-for">Font</b><span class="grow"></span><button class="x" id="font-close" title="Close">✕</button></div>

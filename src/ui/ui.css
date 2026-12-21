@@ -282,3 +282,10 @@ button { font: inherit; color: inherit; }
 /* Old-PC mode: no transitions or animations in the browser frame (except the loading spinner) */
 :root[data-perf="lite"] *, :root[data-perf="lite"] *::before, :root[data-perf="lite"] *::after { transition: none !important; }
 :root[data-perf="lite"] #loadbar i { animation-duration: 2.2s; }
+
+/* glass frame (Windows 11 Mica / Acrylic): the frame is see-through, the window material shows */
+:root:not([data-material="none"]) html, :root:not([data-material="none"]) body,
+:root:not([data-material="none"]) #tabbar, :root:not([data-material="none"]) #chrome, :root:not([data-material="none"]) #sidebar,
+:root:not([data-material="none"]) #titlebar { background: transparent; }
+:root:not([data-material="none"]) #toolbar, :root:not([data-material="none"]) #bookmarksbar, :root:not([data-material="none"]) #bottombar { background: color-mix(in srgb, var(--surface) 35%, transparent); }
+:root:not([data-material="none"]) .tab.active { background: color-mix(in srgb, var(--tab-on) 70%, transparent); }
