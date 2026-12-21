@@ -772,8 +772,16 @@ function shieldMenu() {
       store.setSettings({ adblock: !S().adblock }); broadcastSettings(); await adblock.reapply(); sendTabs(); t.wc?.reload();
     } },
     { type: 'separator' },
+    // fixes broken sign-ins / "clear your cookies" errors on one site without signing out everywhere
+    { label: `Clear cookies and data for ${host}`, enabled: web, click: () => clearSiteData(t) },
     { label: 'Settings …', click: () => openInternal('kernel://settings/#privacy') },
   ]).popup({ window: win });
+}
+async function clearSiteData(t) {
+  const { origin } = new URL(t.url);
+  await t.wc.session.clearData({ origins: [origin] }); // matches the whole site (cookies of all its subdomains too)
+  sendUi('toast', { text: `Cookies and data for ${new URL(origin).hostname} cleared` });
+  t.wc.loadURL(origin + '/');
 }
 
 async function savePage(tab) {
