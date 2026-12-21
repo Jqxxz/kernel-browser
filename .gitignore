@@ -5,3 +5,4 @@ shots/
 *.log
 *.tmp
 .claude/
+build/bin/

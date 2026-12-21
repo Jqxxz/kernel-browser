@@ -1,12 +1,13 @@
 {
   "name": "kernel-browser",
   "productName": "Kernel",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "Kernel – a clean, fast Chromium-based browser",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win dir"
+    "dist": "electron-builder --win dir",
+    "predist": "node scripts/fetch-tools.js"
   },
   "build": {
     "appId": "app.kern.browser",
@@ -19,6 +20,10 @@
       {
         "from": "build/icon.ico",
         "to": "Kernel-logo-2.ico"
+      },
+      {
+        "from": "build/bin",
+        "to": "bin"
       }
     ],
     "directories": {

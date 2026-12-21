@@ -551,7 +551,7 @@ async function renderMedia() {
   if (seq !== mediaSeq) return;
   const a = state.active || {};
   // "This video" entry: whole-page video via yt-dlp (YouTube & co., streams, players that load on click)
-  const pageVideo = !!a.ytdlpSite || items.some(m => m.type === 'stream');
+  const pageVideo = !!a.ytdlpSite || items.some(m => m.type === 'stream' || m.type === 'video');
   $('#media-page').hidden = !(pageVideo && mediaFilter === 'video');
   if (pageVideo) {
     const at = state.tabs.find(x => x.id === state.activeId);
@@ -619,7 +619,7 @@ $('#page-video button').onclick = async () => {
   btn.disabled = true;
   let info = null;
   try { info = await api.call('ytdlp-formats'); }
-  catch (e) { setYtStatus('Could not read this video: ' + String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, '')); }
+  catch (e) { setYtStatus(String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, '')); }
   finally { btn.disabled = false; }
   if (!info) return;
   setYtStatus('');

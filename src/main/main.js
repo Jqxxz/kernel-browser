@@ -468,7 +468,7 @@ function sendTabs() {
         id: a.id, url: a.url, canBack: !!a.wc?.navigationHistory.canGoBack(), canForward: !!a.wc?.navigationHistory.canGoForward(),
         loading: a.loading, bookmarked: store.bookmarks.some(b => b.url === a.url), mediaCount: a.wc ? media.count(a.wc.id) : 0, private: !!a.private,
         blocked: a.wc ? adblock.count(a.wc.id) : 0, shield: S().adblock ? (adblock.allowed(Store.hostOf(a.url)) ? 'off' : 'on') : 'disabled',
-        ytdlpSite: MediaSniffer.siteNeedsYtDlp(a.url) || !!a.hasVideo,
+        ytdlpSite: MediaSniffer.siteNeedsYtDlp(a.url) || MediaSniffer.drmSite(a.url) || !!a.hasVideo,
         translate: { offer: translateOffered(a), on: !!a.translate?.on, busy: !!a.translate?.busy, from: a.translate?.from || a.lang || '' }, zoom: a.wc ? Math.round(a.wc.getZoomFactor() * 100) : 100,
         passwordPrompt: pendingPw.get(a.id) || null, secure: /^https:|^kernel:/.test(a.url),
       } : null,
@@ -587,7 +587,7 @@ function pageContextMenu(tab, p) {
     items.push({ label: 'Open link in new tab', click: () => createTab(p.linkURL, { active: false, index: idx() }) });
     items.push({ label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) });
     items.push({ label: 'Save link as …', click: () => wc.downloadURL(p.linkURL) });
-    if (MediaSniffer.siteNeedsYtDlp(p.linkURL)) items.push({ label: 'Download linked video (yt-dlp)', click: () => startYtDlp(p.linkURL, false) });
+    if (MediaSniffer.siteNeedsYtDlp(p.linkURL)) items.push({ label: 'Download linked video', click: () => startYtDlp(p.linkURL, false, tab.url, tab) });
     items.push({ type: 'separator' });
   }
   if (p.mediaType === 'image' && p.srcURL) {
@@ -788,8 +788,8 @@ async function savePage(tab) {
 // Media & downloads
 // ------------------------------------------------------------------
 function downloadMedia(url, tab) {
-  if (/\.m3u8(\?|$)|\.mpd(\?|$)/i.test(url)) return startYtDlp(url, false, tab?.url);
   const known = tab?.wc ? media.list(tab.wc.id).find(m => m.url === url) : null;
+  if (/\.m3u8(\?|$)|\.mpd(\?|$)/i.test(url)) return startYtDlp(url, false, known?.ref || tab?.url, tab); // the player frame as referer
   const hint = known?.name && !/^(videoplayback|download|medium)$/i.test(known.name) ? known.name : (tab?.title || '');
   downloader.download((tab?.wc || win.webContents).session, url, { saveDir: saveDir(), referrer: tab?.url, hint })
     .catch(e => dialog.showErrorBox('Download failed', String(e.message || e)));
@@ -797,7 +797,7 @@ function downloadMedia(url, tab) {
 }
 
 // opts: true/false (audio only, best quality) or { audio, height, needsMerge }
-async function startYtDlp(url, opts, referrer = '') {
+async function startYtDlp(url, opts, referrer = '', tab = null) {
   const o = typeof opts === 'object' && opts ? opts : { audio: !!opts };
   if (!(await ensureYtDlp())) return;
   // anything above the single-file quality (360p on YouTube) needs FFmpeg to join video and audio
@@ -810,7 +810,7 @@ async function startYtDlp(url, opts, referrer = '') {
     if (r === 1) o.height = 0;
   }
   try {
-    media.ytDlpDownload(url, { saveDir: saveDir(), audioOnly: !!o.audio, referrer, height: o.height || 0 });
+    await media.ytDlpDownload(url, { saveDir: saveDir(), audioOnly: !!o.audio, referrer, height: o.height || 0, ses: tab?.wc?.session, page: tab?.url || '' });
     sendUi('toggle-panel', 'downloads-open');
   } catch (e) { dialog.showErrorBox('Download failed', e.message); }
 }
@@ -834,6 +834,25 @@ async function installFfmpeg() {
   } catch (err) { sendUi('ytdlp-progress', ''); dialog.showErrorBox('FFmpeg installation failed', err.message); return false; }
 }
 const fmtMB = (b) => (b / 1048576).toFixed(0) + ' MB';
+
+// "This video": the page itself, else its embedded players (iframes), else the streams the page loaded –
+// the first one yt-dlp can read wins and is remembered for the download
+async function ytTarget(t) {
+  const page = t.url, cands = [{ url: page, referrer: '' }], seen = new Set([page]);
+  const add = (url, referrer) => { if (/^https?:/.test(url) && !seen.has(url)) { seen.add(url); cands.push({ url, referrer }); } };
+  if (!MediaSniffer.siteNeedsYtDlp(page)) {
+    for (const f of t.wc.mainFrame.framesInSubtree) if (f !== t.wc.mainFrame && cands.length < 5) { try { add(f.url, page); } catch {} }
+    for (const m of media.list(t.wc.id)) if (m.type === 'stream' && cands.length < 8) add(m.url, m.ref || page);
+  }
+  let first = null;
+  for (const c of cands) {
+    try {
+      const r = await media.ytDlpFormats(c.url, { referrer: c.referrer, ses: t.wc.session, page, timeout: c.url === page ? 60000 : 25000 });
+      t.yt = { page, ...c }; return r;
+    } catch (e) { first = first || e; if (/DRM|signed in/.test(e.message)) break; }
+  }
+  throw first;
+}
 
 // ------------------------------------------------------------------
 // Session (network, blocker, permissions)
@@ -1369,11 +1388,11 @@ function setupIpc() {
       }
       case 'media-download': downloadMedia(a[0], t); return;
       case 'media-download-all': { const list = t?.wc ? media.list(t.wc.id).filter(m => m.type === a[0]) : []; list.forEach(m => downloadMedia(m.url, t)); return list.length; }
-      case 'ytdlp': if (t) startYtDlp(t.url, a[0]); return;
+      case 'ytdlp': { if (!t) return; const y = t.yt?.page === t.url ? t.yt : { url: t.url, referrer: '' }; startYtDlp(y.url, a[0], y.referrer, t); return; }
       case 'ytdlp-formats': {
-        if (!t || !/^https?:/.test(t.url)) return null;
+        if (!t?.wc || !/^https?:/.test(t.url)) return null;
         if (!(await ensureYtDlp())) return null;
-        return media.ytDlpFormats(t.url);
+        return ytTarget(t);
       }
       case 'ffmpeg-install': return installFfmpeg();
       case 'ytdlp-status': return media.ytDlpStatus();
@@ -2069,6 +2088,7 @@ app.whenReady().then(() => {
   adblock = new AdBlock(() => store.settings);
   downloader.beforeFetch = (url) => adblock.exempt(url); // Kernel's own downloads are never blocked
   adblock.onCount(sendTabsSoon);
+  setTimeout(() => media.freshen().catch(() => {}), 60000).unref?.(); // weekly yt-dlp update (sites change often)
   media.setEnabled(!!S().mediaSniffer);
   nativeTheme.themeSource = S().theme;
 
