@@ -62,7 +62,9 @@ if (perfMode === 'lite') {
 } else if (early.ramSaver !== false && Number(early.maxRendererProcesses) > 0) {
   app.commandLine.appendSwitch('renderer-process-limit', String(early.maxRendererProcesses));
 }
-app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
+// FedCm: Electron has no FedCM account picker, so Google's "Continue with Google" failed silently (NetworkError);
+// without it Google uses its sign-in popup, which works
+app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,FedCm');
 // Tabs of the same site share one renderer process (like Chrome does under memory pressure).
 // Two new tabs or two YouTube tabs then cost one process instead of two. Sites stay isolated from each other.
 app.commandLine.appendSwitch('process-per-site'); // no Windows media overlay popups
