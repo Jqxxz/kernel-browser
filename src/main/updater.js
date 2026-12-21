@@ -8,6 +8,14 @@ const path = require('path');
 const os = require('os');
 const { execFile, spawn } = require('child_process');
 
+// Windows' own tar.exe (libarchive) unpacks .7z when it has LZMA support (Windows 11): ~30 % smaller download than .zip
+const TAR = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+let can7z = null;
+function tarReads7z() {
+  if (can7z === null) { try { can7z = /liblzma/.test(require('child_process').execFileSync(TAR, ['--version'], { windowsHide: true, timeout: 5000 }).toString()); } catch { can7z = false; } }
+  return can7z;
+}
+
 function config() {
   try { return require(path.join(app.getAppPath(), 'package.json')).kernelUpdate || {}; } catch { return {}; }
 }
@@ -29,7 +37,8 @@ async function check() {
   if (!res.ok) throw new Error('Update server not responding (' + res.status + ')');
   const rel = await res.json();
   const latest = String(rel.tag_name || '').replace(/^v/, '');
-  const asset = (rel.assets || []).find(a => a.name === (cfg.asset || 'Kernel-win-x64.zip')) || (rel.assets || []).find(a => /\.zip$/i.test(a.name));
+  const as = rel.assets || [];
+  const asset = (tarReads7z() && as.find(a => /\.7z$/i.test(a.name))) || as.find(a => a.name === (cfg.asset || 'Kernel-win-x64.zip')) || as.find(a => /\.zip$/i.test(a.name));
   return { current, configured: true, latest, available: !!latest && newer(latest, current) && !!asset, notes: String(rel.body || '').slice(0, 2000),
     url: asset?.browser_download_url || '', size: asset?.size || 0 };
 }
@@ -44,7 +53,7 @@ async function install(info, onProgress) {
     const work = path.join(os.tmpdir(), 'kernel-update');
     ofs.rmSync(work, { recursive: true, force: true });
     ofs.mkdirSync(work, { recursive: true });
-    const zip = path.join(work, 'update.zip');
+    const zip = path.join(work, /\.7z$/i.test(info.url) ? 'update.7z' : 'update.zip');
     const res = await globalThis.fetch(info.url, { redirect: 'follow', signal: AbortSignal.timeout(15 * 60000) });
     if (!res.ok) throw new Error('Download failed (' + res.status + ')');
     const total = Number(res.headers.get('content-length')) || info.size || 0;
@@ -53,8 +62,10 @@ async function install(info, onProgress) {
     for await (const chunk of res.body) { out.write(chunk); got += chunk.length; onProgress?.(total ? got / total : 0); }
     await new Promise(r => out.end(r));
     const dest = path.join(work, 'new');
-    await new Promise((res2, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dest}' -Force`], { windowsHide: true, timeout: 10 * 60000 }, e => e ? rej(new Error('Unpacking failed')) : res2()));
+    ofs.mkdirSync(dest, { recursive: true });
+    const [cmd, args] = /\.7z$/.test(zip) ? [TAR, ['-xf', zip, '-C', dest]]
+      : ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dest}' -Force`]];
+    await new Promise((res2, rej) => execFile(cmd, args, { windowsHide: true, timeout: 10 * 60000 }, e => e ? rej(new Error('Unpacking failed')) : res2()));
     // the ZIP may contain the app directly or in a subfolder
     let src = dest;
     if (!ofs.existsSync(path.join(src, 'Kernel.exe'))) { const sub = ofs.readdirSync(dest).map(d => path.join(dest, d)).find(d => ofs.existsSync(path.join(d, 'Kernel.exe'))); if (sub) src = sub; }
