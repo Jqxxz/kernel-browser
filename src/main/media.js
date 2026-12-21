@@ -152,7 +152,7 @@ class MediaSniffer {
   list(tabId) {
     return [...(this.byTab.get(tabId)?.values() || [])]
       .filter(visible)
-      .sort((a, b) => order(a) - order(b) || (b.height || 0) - (a.height || 0) || (b.size || 0) - (a.size || 0));
+      .sort((a, b) => order(a) - order(b) || b.found - a.found); // newest find first
   }
   count(tabId) { let n = 0; for (const m of this.byTab.get(tabId)?.values() || []) if (visible(m)) n++; return n; }
   reset(tabId) { this.byTab.delete(tabId); this._notify(tabId); }
